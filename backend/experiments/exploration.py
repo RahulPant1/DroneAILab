@@ -14,7 +14,7 @@ MOVERS = {"off": "Nobody else", "on": "Someone walking through"}
 
 def run(params: dict, seed: int) -> RunResult:
     world, local, loc, movers = params["world"], params["local_planner"], params["localisation"], params["movers"] == "on"
-    r, ex = run_explore(world, local, loc, movers, seed=seed)
+    r, ex = run_explore(world, local, loc, movers, seed=seed, film_every_s=4.0)
     m = explore_metrics(r, ex)
     r.metrics.update(m)
     w = WORLDS[world]
@@ -34,6 +34,10 @@ def run(params: dict, seed: int) -> RunResult:
                     "safety_zone_m": 0.0, "planned_route": [list(p) for p in ex.path],
                     "discovered": [[round(x, 2), round(y, 2)] for x, y in (g.center(i, j) for i, j in occ)],
                     "estimate": [r.telemetry["x_est_m"], r.telemetry["y_est_m"]]}),
+        Plot("film", "Watch the map being built", "",
+             "The map every 4 s: dark = not seen yet, light = seen free, red = walls, blue = the way it flew, yellow = the "
+             "drone. Press play, or save it as a video.",
+             (), kind="images", extra={"frames": ex.film, "video": True, "fps": 3}),
         Plot("coverage", "How much of the floor it has mapped", "mapped (%)",
              "Share of the real floor area whose cells the map knows (free or wall). It climbs fast in open space and "
              "slows down as the last corners need a detour.", (Series("coverage", "mapped", 100.0),)),

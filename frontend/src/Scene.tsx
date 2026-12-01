@@ -15,6 +15,8 @@ import ExploreView from './ExploreView';
 import FarmView, { siteBounds } from './FarmView';
 import Label from './Label3D';
 import LoopView from './LoopView';
+import { sceneCanvas } from './recorder';
+import { RecordButton } from './Recordings';
 import ShowView from './ShowView';
 import RaceView, { raceBounds } from './RaceView';
 import { sim, useSimUi, type Vec3 } from './sim';
@@ -524,7 +526,9 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
   const real = scenery === 'real';
   return (
     <>
-    <Canvas frameloop="demand" dpr={[1, 1.5]} shadows={real} camera={{ position: [2.5, 2.2, 3.5], fov: 50, near: 0.05, far: 2500 }}>
+    <Canvas frameloop="demand" dpr={[1, 1.5]} shadows={real} camera={{ position: [2.5, 2.2, 3.5], fov: 50, near: 0.05, far: 2500 }}
+      gl={{ preserveDrawingBuffer: true }} /* the 🎬 recorder copies the picture at its own pace */
+      onCreated={({ gl }) => { sceneCanvas.current = gl.domElement; }}>
       {!real && <color attach="background" args={['#0f1420']} />}
       <ambientLight intensity={real ? 0.35 : 0.7} />
       {!real && <directionalLight position={[5, 10, 4]} intensity={1.2} />}
@@ -568,6 +572,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
       <RedrawOnState />
     </Canvas>
     <div className="scene-corner">
+      <RecordButton />
       <button className="scenery-toggle" onClick={() => sim.setScenery(real ? 'simple' : 'real')}
         title="Realistic: grass, sky, trees and the sun's shadow. Simple: the plain grid (lighter on the graphics card, easier to judge distances).">
         {real ? '🌳 Realistic' : '▦ Simple'}

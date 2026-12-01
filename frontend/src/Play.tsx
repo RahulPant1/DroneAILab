@@ -6,6 +6,7 @@ import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
 import FlowView from './FlowView';
 import NavHud from './NavHud';
+import Recordings from './Recordings';
 import ShowPanel from './ShowPanel';
 import SpeedPicker from './Speed';
 import { RaceHud } from './RaceView';
@@ -58,6 +59,7 @@ export default function Play({ armLength }: { armLength: number }) {
   const [cam, setCam] = useState<'behind' | 'free'>('behind');
   const [scenesOpen, setScenesOpen] = useState(false);
   const [showOpen, setShowOpen] = useState(false); // ✨ the light-show builder
+  const [videosOpen, setVideosOpen] = useState(false); // 🎬 your flight videos
   const showing = !!s?.show && !s.show.done;
   useEffect(() => {
     if (showing) setCam('free'); // the spectators' view (ShowView puts the camera at home, looking east)
@@ -82,6 +84,7 @@ export default function Play({ armLength }: { armLength: number }) {
         <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
+        {videosOpen && <div className="play-modal" onClick={() => setVideosOpen(false)}><div onClick={(e) => e.stopPropagation()}><Recordings onClose={() => setVideosOpen(false)} /></div></div>}
         {showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
         <FlowView />
         <CameraView />
@@ -112,6 +115,7 @@ export default function Play({ armLength }: { armLength: number }) {
             title="Turns with the drone: starts behind it, so its left is the screen's left; drag to look from another angle, scroll to zoom. Free: the view doesn't turn when the drone does.">
             {cam === 'behind' ? '🎥 Turns with the drone' : '🔭 Free camera'}
           </button>
+          <button className="play-small" onClick={() => setVideosOpen(true)} title="Your flight videos (record with ⏺ Rec, bottom left)">🎬 Videos</button>
           <button className="play-small" onClick={toggleFullscreen} title="Full screen (Esc to leave)">⛶ Full screen</button>
         </div>
 

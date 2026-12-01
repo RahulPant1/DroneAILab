@@ -1,5 +1,6 @@
 // Dashboard shell: header with tabs and status. Fly = Studio + 3D + Telemetry; Lab; History.
 
+import Recordings from './Recordings';
 import { useEffect, useState } from 'react';
 import Assistant from './Assistant';
 import CameraView from './CameraView';
@@ -18,13 +19,14 @@ import { api, sim, useSimUi, useThrottledState, type Health } from './sim';
 import Studio from './Studio';
 import Telemetry from './Telemetry';
 
-type TabId = 'fly' | 'lab' | 'history' | 'logs';
+type TabId = 'fly' | 'lab' | 'history' | 'logs' | 'videos';
 
 const TABS: { id: TabId; label: string; ready: boolean; note?: string }[] = [
   { id: 'fly', label: 'Fly', ready: true },
   { id: 'lab', label: 'Lab', ready: true },
   { id: 'history', label: 'History', ready: true },
   { id: 'logs', label: '🩺 Logs', ready: true },
+  { id: 'videos', label: '🎬 Videos', ready: true },
 ];
 
 function useHealth(): Health | null {
@@ -49,7 +51,7 @@ function MessageBar() {
 function initialTab(): TabId {
   try {
     const saved = localStorage.getItem('dronelab.tab');
-    if (saved === 'fly' || saved === 'lab' || saved === 'history' || saved === 'logs') return saved;
+    if (saved === 'fly' || saved === 'lab' || saved === 'history' || saved === 'logs' || saved === 'videos') return saved;
   } catch {
     /* storage unavailable */
   }
@@ -132,6 +134,7 @@ export default function App() {
       {!play && tab === 'lab' && <main className="scroll"><Lab onLearn={setLearnSlug} /></main>}
       {!play && tab === 'history' && <main className="scroll"><History /></main>}
       {!play && tab === 'logs' && <main className="scroll"><Logs initialId={openLogId} /></main>}
+      {!play && tab === 'videos' && <main className="scroll"><Recordings /></main>}
 
       {assistantOpen && <Assistant health={health} onApplied={() => setTab('lab')} />}
       {learnSlug && <Learn slug={learnSlug} onClose={() => setLearnSlug(null)} />}

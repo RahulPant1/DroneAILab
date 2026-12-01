@@ -121,6 +121,9 @@ def image_b64(img: np.ndarray) -> str:
     return base64.b64encode((np.clip(img, 0, 1) * 255).astype(np.uint8).tobytes()).decode("ascii")
 
 
+FILM_EVERY_S = 0.5
+FILM_MAX = 120
+
 class PrecisionLander:
     """Controls the landing once the drone is over the pad (by GPS). Gives (x, y, alt) setpoints in the
     estimate's frame. mode "vision" uses the camera; mode "gps" just descends onto the pad's map coordinate."""
@@ -145,6 +148,8 @@ class PrecisionLander:
         self._t_last: float | None = None
         self.keyframes: list[dict] = []  # a few pictures on the way down (for the Lab), each with what was detected
         self._keyframe_alts = [8.0, 4.0, 2.2]
+        self.film: list[dict] = []  # 🎞 a picture every FILM_EVERY_S (for a video of the landing)
+        self._next_film_s = 0.0
 
     def _say(self, t: float, kind: str, msg: str) -> None:
         self.events.append((t, kind, msg))
@@ -165,6 +170,10 @@ class PrecisionLander:
                 if len(self.keyframes) < 4:
                     self.keyframes.append({"alt_m": round(h, 1), "t_s": round(t, 2), "image": image_b64(self.image),
                                            "w": IMAGE_W, "h": IMAGE_H, "detection": self.detection})
+            if t >= self._next_film_s and len(self.film) < FILM_MAX:
+                self._next_film_s = t + FILM_EVERY_S
+                self.film.append({"alt_m": round(h, 1), "t_s": round(t, 2), "image": image_b64(self.image),
+                                  "w": IMAGE_W, "h": IMAGE_H, "detection": self.detection})
             if self.mode == "gps":
                 self.detection = None
             if self.detection:

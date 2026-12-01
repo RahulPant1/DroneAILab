@@ -32,6 +32,18 @@ def _b64(a: np.ndarray) -> str:
     return base64.b64encode(np.ascontiguousarray(a).tobytes()).decode("ascii")
 
 
+_DEPTH_STOPS = [(0.0, (20, 24, 82)), (0.35, (64, 67, 170)), (0.6, (205, 70, 120)), (0.85, (250, 170, 50)), (1.0, (252, 250, 180))]
+
+
+def _depth_rgb(b: np.ndarray) -> np.ndarray:
+    """The Lab's 'depth' colours (frontend PALETTES.depth) for a byte image: 0 = black, 1..255 = far..near."""
+    v = (b.astype(float) - 1) / 254
+    xs = [s for s, _ in _DEPTH_STOPS]
+    out = np.stack([np.interp(v, xs, [c[k] for _, c in _DEPTH_STOPS]) for k in range(3)], axis=-1)
+    out[b == 0] = (8, 10, 16)
+    return out.astype(np.uint8)
+
+
 def run(params: dict, seed: int) -> RunResult:
     ok, why = D.available()
     if not ok:
@@ -92,6 +104,13 @@ def run(params: dict, seed: int) -> RunResult:
                           "caption": "AI depth: can't scale it (" + cal["why"].split(" (")[0] + ")"})
         shown.append({"w": w, "h": h, "colormap": "depth", "image": _b64(D.depth_byte_image(shot["depth_m"], max_m)),
                       "caption": "true depth"})
+    film = []
+    for (t, shot, est, cal), ta in zip(frames, true_ahead):
+        left = to_uint8(shot["rgb"])[::2, ::2]
+        right = _depth_rgb(D.depth_byte_image(est, max_m))[::2, ::2] if est is not None else np.zeros_like(left)
+        pic = np.concatenate([left, right], axis=1)
+        film.append({"w": int(pic.shape[1]), "h": int(pic.shape[0]), "colormap": "rgb", "image": _b64(pic),
+                     "caption": f"{t:.1f} s · {ta or 0:.1f} m to go · " + ("AI depth" if est is not None else "can't scale the AI depth")})
     rels = [v for v in abs_rel if v is not None]
     pairs = [(c, t) for c, t in zip(cam_ahead, true_ahead) if c is not None and t is not None]
     metrics = {
@@ -120,6 +139,9 @@ def run(params: dict, seed: int) -> RunResult:
         Plot("frames", "What the camera saw, what the AI thought", "",
              "Each row: the picture, the AI's depth in metres, the true depth. Yellow = near (0.4 m), dark blue = far (25 m), black = sky.",
              (), kind="images", extra={"frames": shown}),
+        Plot("film", "The whole approach as a film", "",
+             "Every picture on the way in (left) and the AI's depth (right). Press play, or save it as a video.",
+             (), kind="images", extra={"frames": film, "video": True, "fps": 2}),
     )  # fmt: skip
     return r
 

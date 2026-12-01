@@ -81,6 +81,9 @@ from .experiments import EXPERIMENTS, ExperimentError, get_experiment
 from .sim import builder, terrain
 from .sim.config import GAIN_LIMITS, LIMITS, PRESETS, ConfigError, DroneConfig, get_preset, validate_config
 from .autonomy import openworld
+from .media import ffmpeg as media_ffmpeg
+from .media import frames as media_frames_mod
+from .media import recordings as media_rec
 from .autonomy.live import MissionSim
 from .voice import commands as voice
 from .voice import stt
@@ -418,6 +421,97 @@ def _battery_from(body: dict) -> BatteryConfig | None:
         return BatteryConfig(cells=int(b.get("cells", 3)), capacity_mah=float(b.get("capacity_mah", 3000)))
     except (TypeError, ValueError):
         raise HTTPException(400, "battery needs numbers: cells, capacity_mah.") from None
+
+
+# ---- 🎬 flight recordings (backend/media/recordings.py) ----
+
+
+@app.get("/api/media/status")
+def media_status() -> dict:
+    ok, why = media_ffmpeg.available()
+    return {"ffmpeg": ok, "detail": why}
+
+
+@app.post("/api/recordings")
+async def recording_upload(request: Request, title: str = "Flight", scene: str = "") -> dict:
+    """The browser's recording of the 3D view (a WebM video) as the body. Then POST .../process with the telemetry."""
+    ok, why = media_ffmpeg.available()
+    if not ok:
+        raise HTTPException(503, why)
+    rec_id, path = media_rec.new_recording(title, scene)
+    size = 0
+    with open(path, "wb") as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > media_rec.MAX_UPLOAD_BYTES:
+                f.close()
+                media_rec.delete(rec_id)
+                raise HTTPException(413, f"That recording is larger than {media_rec.MAX_UPLOAD_BYTES // 2**20} MB.")
+            f.write(chunk)
+    if size < 1000:
+        media_rec.delete(rec_id)
+        raise HTTPException(400, "The recording is empty.")
+    return {"id": rec_id}
+
+
+@app.post("/api/recordings/{rec_id}/process")
+def recording_process(rec_id: str, body: dict) -> dict:
+    """Telemetry samples [{t, x, y, alt, spd, hdg, bat, scene, mode, info}] and events [{t, text}] -> make the videos."""
+    try:
+        media_rec.process(rec_id, body.get("samples"), body.get("events"))
+        return media_rec.read_meta(rec_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@app.post("/api/media/frames")
+def media_frames(body: dict) -> dict:
+    """🎞 {title, fps, frames: [JPEG as base64 / data URL]} -> a video in the gallery (made in the background)."""
+    ok, why = media_ffmpeg.available()
+    if not ok:
+        raise HTTPException(503, why)
+    try:
+        rec_id = media_frames_mod.make_video(str(body.get("title") or "Lab video"), float(body.get("fps", 4)),
+                                             list(body.get("frames") or []), str(body.get("scene") or "Lab"))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"id": rec_id}
+
+
+@app.get("/api/recordings")
+def recording_list() -> list[dict]:
+    return media_rec.list_recordings()
+
+
+@app.post("/api/recordings/{rec_id}/make")
+def recording_make(rec_id: str, body: dict) -> dict:
+    """On request: {kind: gif} or {kind: timelapse, speed: 2|4|8|16}."""
+    try:
+        media_rec.make_extra(rec_id, str(body.get("kind", "")), int(body.get("speed", 4)))
+        return media_rec.read_meta(rec_id)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.get("/api/recordings/{rec_id}/file/{name}")
+def recording_file(rec_id: str, name: str, download: bool = False):
+    from fastapi.responses import FileResponse
+
+    try:
+        f = media_rec.file_path(rec_id, name)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from None
+    title = re.sub(r"[^A-Za-z0-9_-]+", "-", media_rec.read_meta(rec_id)["title"]).strip("-") or "flight"
+    return FileResponse(f, filename=f"dronelab-{title}-{name}" if download else None)
+
+
+@app.delete("/api/recordings/{rec_id}")
+def recording_delete(rec_id: str) -> dict:
+    try:
+        media_rec.delete(rec_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"ok": True}
 
 
 @app.get("/api/openworld")

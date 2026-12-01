@@ -27,6 +27,7 @@ drawn at the ESTIMATED pose. A box hit by the real drone ends the flight (a cras
 
 from __future__ import annotations
 
+import base64
 import heapq
 import math
 from dataclasses import dataclass, field
@@ -920,9 +921,28 @@ class Explorer:
                         vel_ff_m_s=(float(v[0]), float(v[1]), 0.0))
 
 
+def map_frame(ex: "Explorer", drone_xy) -> dict:
+    """🎞 The map so far as a picture (row 0 = north): 0 unknown, 1 free, 2 wall, 3 the path flown, 4 the drone.
+    Drawn with the Lab's 'classes' colours."""
+    g = ex.grid
+    cells = np.zeros((g.nx, g.ny), np.uint8)
+    cells[g.free()] = 1
+    cells[g.occupied()] = 2
+    for x, y in ex.trail[-2000:]:
+        i, j = int((x - g.x0) / g.res), int((y - g.y0) / g.res)
+        if 0 <= i < g.nx and 0 <= j < g.ny and cells[i, j] != 2:
+            cells[i, j] = 3
+    i, j = int((drone_xy[0] - g.x0) / g.res), int((drone_xy[1] - g.y0) / g.res)
+    cells[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2] = 4
+    img = np.flipud(cells.T)
+    return {"w": int(img.shape[1]), "h": int(img.shape[0]), "colormap": "classes",
+            "image": base64.b64encode(np.ascontiguousarray(img).tobytes()).decode("ascii")}
+
+
 def run_explore(world_id: str = "rooms", local: str = "dwa", localisation: str = "gps", movers: bool = False,
-                seed: int = 0, max_s: float = 240.0, config=None):
-    """Explore one world headless. Returns (RunResult, Explorer)."""
+                seed: int = 0, max_s: float = 240.0, config=None, film_every_s: float | None = None):
+    """Explore one world headless. Returns (RunResult, Explorer). film_every_s: keep a map picture that often
+    (ex.film) for a video of the map being built."""
     from backend.sim.config import get_preset
     from backend.sim.runner import run_headless
     from backend.sim.sensors import SensorConfig
@@ -945,8 +965,22 @@ def run_explore(world_id: str = "rooms", local: str = "dwa", localisation: str =
             stop_at.append(ex.t + 1.0)
         return bool(stop_at) and ex.t >= stop_at[0]
 
+    ex.trail, ex.film = [], []
+    next_film = [0.0]
+
+    def before(sim) -> None:
+        ex.before_step(sim)
+        if film_every_s and sim.state.time_s >= next_film[0]:
+            next_film[0] = sim.state.time_s + film_every_s
+            ex.trail.append((float(sim.estimate.pos_m[0]), float(sim.estimate.pos_m[1])))
+            f = map_frame(ex, sim.estimate.pos_m[:2])
+            f["caption"] = f"{sim.state.time_s:.0f} s · {100 * ex.coverage():.0f} % mapped"
+            ex.film.append(f)
+        elif film_every_s and sim.step_count % 100 == 0:
+            ex.trail.append((float(sim.estimate.pos_m[0]), float(sim.estimate.pos_m[1])))
+
     r = run_headless(cfg, ex, max_s, seed=seed, initial_state=init, run_type="explore",
-                     sensors=SensorConfig(enabled=True, estimator="ekf"), before_step=ex.before_step,
+                     sensors=SensorConfig(enabled=True, estimator="ekf"), before_step=before,
                      extra_channels=extra, stop_when=stop)
     r.events = sorted(r.events + ex.events, key=lambda e: e["t_s"])
     return r, ex

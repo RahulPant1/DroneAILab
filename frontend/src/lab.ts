@@ -86,7 +86,7 @@ export interface ImagesExtra {
     detection?: { box: [number, number, number, number]; pixels: number } | null;
     // ndvi = NDVI × 255 (crop-health map); rgb = 3 bytes per pixel; depth = 255 near .. 1 far, 0 sky;
     // height = 1 low .. 255 high, 0 no data; diff = 128 right, above too high, below too low, 0 no data
-    colormap?: 'ndvi' | 'rgb' | 'depth' | 'height' | 'diff';
+    colormap?: 'ndvi' | 'rgb' | 'depth' | 'height' | 'diff' | 'classes';
     marks?: import('./ndvi').Mark[];
     caption?: string;
   }[];

@@ -706,3 +706,10 @@ Reviewed the app as a beginner would (a full Fly-view session over the WebSocket
 - swarm/show.py + Lab 18 swarm_assignment + live `show` + ShowView/ShowPanel (draw pad) + night sky + voice + lesson 37 + test_show.py (9).
 - Measured: Hungarian 50×50 in 2 ms; full 4-picture show for 40 drones simulates in 0.4 s. Smart: 0 collisions, never closer than the picture spacing in any move; greedy down to 0.02 m planned (3 / 8 collisions with 20 / 40 drones), random 8 / 14. Lab 18 ❤️→⭐ 30 drones: smart 0 (1.38 m) vs greedy 2 (0.50 m); 50 random: 16 collisions, 533 m vs 166 m flown.
 - What went wrong first: a drawn "X" put two spots on the same point (divide by zero -> NaN -> the Hungarian solver got inf - inf) -> nudge coincident spots; the Lab patched the wind as a module global (unsafe beside a live show in another thread) -> Show.wind_scale.
+
+## 🎬 Flight videos + sensor / Lab films (2026-12-01, user-asked: "do the ffmpeg flight recorder first and HUD videos. After that Sensor and Lab videos")
+- backend/media (ffmpeg runner, recordings with HUD + DJI-style SRT, frames -> video) + API + recorder.ts + Recordings.tsx (Rec button, 🎬 Videos tab / Play modal) + sensor PiP + ImagesPlot player / save as video + films in Labs 9, 13, 14, 16 + lesson 38 + test_media.py (4).
+- System ffmpeg 4.4.2 (libx264, libass, drawtext, DejaVu fonts) used as is; nothing installed.
+- Measured: a 6 s 1280×720 clip -> MP4 + HUD + SRT + thumb in 1.4 s; a 10 s open-world flight = 1.7 MB WebM upload.
+- What went wrong first: recording the WebGL canvas directly gave EMPTY videos in the open world (fine in the plain field) -> record a 2D copy at ≤ 1280 px (preserveDrawingBuffer); long info messages ran off the HUD -> events wrap, first sentence only, only "exciting" messages; the title repeated the scene name.
+- Not checked: in a real (GPU) browser; the headless checks ran on SwiftShader.

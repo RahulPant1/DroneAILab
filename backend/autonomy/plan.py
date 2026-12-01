@@ -413,5 +413,6 @@ def run_plan(plan: CompiledPlan, site: Site = FARM, config: DroneConfig | None =
     r.scenario = {"duration_s": float(r.telemetry["t_s"][-1]), "plan": plan.to_dict(), "site": site.to_dict(),
                   "photos": photos, "coverage": per_field}
     if lander:
-        r.scenario.update({"camera_frames": lander.keyframes, "first_fix_alt_m": lander.first_fix_alt_m})
+        r.scenario.update({"camera_frames": lander.keyframes, "first_fix_alt_m": lander.first_fix_alt_m,
+                           "camera_film": lander.film})
     return r

@@ -49,6 +49,10 @@ def run(params: dict, seed: int) -> RunResult:
              "Pictures from the camera on the way down (128 × 96 pixels). The box marks the detected marker. "
              + ("GPS-only landing ignores them." if params["method"] == "gps" else ""),
              (), kind="images", extra={"frames": frames}),
+        Plot("film", "The whole landing as a film", "",
+             "The down camera twice a second from the start of the descent: watch the marker grow, and the box that "
+             "says it's been found. Press play, or save it as a video.",
+             (), kind="images", extra={"frames": r.scenario.pop("camera_film", []), "video": True, "fps": 4}),
     )  # fmt: skip
     return r
 

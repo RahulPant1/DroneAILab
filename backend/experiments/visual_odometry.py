@@ -58,6 +58,7 @@ def _fly(method: str, surface: str, h: float, flight: str, seed: int) -> tuple[R
     nav = F.FlowNav(method, surface, seed=seed)
     ref, duration, _ = _reference(flight, h)
     shots: list = []
+    film: list = []
 
     def before(sim) -> None:
         sim.sensors.gps_ok = False  # indoors / jammed: no GPS from the start
@@ -65,6 +66,8 @@ def _fly(method: str, surface: str, h: float, flight: str, seed: int) -> tuple[R
         nav.before_step(sim)
         if nav.n_frames != k and shots_due(sim.state.time_s):
             shots.append((sim.state.time_s, nav.last_img.copy(), nav.quality, nav.shift_px))
+        if nav.n_frames != k and nav.n_frames % 10 == 0:  # the film: every 10th picture (2 a second)
+            film.append((sim.state.time_s, nav.last_img.copy(), nav.quality))
 
     def shots_due(t: float) -> bool:
         return len(shots) < len(FRAME_TIMES_S) and t >= FRAME_TIMES_S[len(shots)]
@@ -87,6 +90,7 @@ def _fly(method: str, surface: str, h: float, flight: str, seed: int) -> tuple[R
     T["est_err_m"] = [round(float(v), 4) for v in err]
     want = np.array([ref(t) for t in T["t_s"]])
     T["off_m"] = [round(float(v), 4) for v in np.hypot(np.subtract(T["x_m"], want[:, 0]), np.subtract(T["y_m"], want[:, 1]))]
+    r.scenario["film"] = film
     return r, nav, shots
 
 
@@ -154,6 +158,15 @@ def run(params: dict, seed: int) -> RunResult:
                           "What the flow camera measured, against the truth. Over water the ripples' own drift is "
                           "added to everything it measures.",
                           (Series("vx_m_s", "true"), Series("flow_vx_m_s", "flow camera", style="points"))))
+    film = r.scenario.pop("film", [])
+    if film:
+        plots.append(Plot("film", "The flow camera, the whole flight", "",
+                          "What the 64 × 64 camera under the drone saw, twice a second. A low quality number = nothing "
+                          "it could lock onto. Press play, or save it as a video.", (), kind="images",
+                          extra={"video": True, "fps": 4, "frames": [
+                              {"w": 64, "h": 64, "image": base64.b64encode(to_uint8(img).tobytes()).decode("ascii"),
+                               "caption": f"{t:.1f} s · quality {q:.0f}" + ("" if q >= F.QUALITY_MIN else " (can't track)")}
+                              for t, img, q in film]}))
     if shots:
         plots.append(Plot("frames", "What the flow camera saw (64 × 64 pixels)", "",
                           "A camera this small is enough: it only needs to tell how far the pattern slid between two "

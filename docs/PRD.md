@@ -254,6 +254,13 @@ Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "
 - 🗺 Plan round instead of over: A* over the open world's map, energy of "fly over" vs "go round" (links lessons 31/34).
 - 🚁 Losing a motor on a hexacopter (ArduPilot SITL motor failure), and system identification from flight logs.
 - 🤖 Reinforcement learning (also on the list above): needs PyTorch, ~200 MB.
+- 🛡 Decentralised avoidance (ORCA): each drone steers round its neighbours by itself; rescues a bad plan
+  (Lab 18 option "greedy + avoidance"); also for friends and travel.
+- 🔋 A drone fails mid-show: a spare takes over its light; fast re-planning.
+- 🎵 3D light shows timed to music: pictures with depth, changes on the beat, a timeline editor.
+- 🎬 Media: ffmpeg flight recordings / HUD videos / Lab sensor films DONE 2026-12-01 (lesson 38). Still an idea: an
+  opt-in "movie maker" using the user's LTX video model (offline, never for sensors or physics; needs where/how it's
+  installed, and an OK to call it).
 
 ---
 
