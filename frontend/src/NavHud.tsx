@@ -127,6 +127,14 @@ function MiniMap({ marks, target, headingUp, rangeM }: { marks: Target[]; target
       g.beginPath();
       trail.current.forEach(([tx, ty], i) => (i ? g.lineTo(tx - x, -(ty - y)) : g.moveTo(tx - x, -(ty - y))));
       g.stroke();
+      if (sim.loopPath.length > 1) { // 🔁 the path it remembers (where it THINKS it has been)
+        g.strokeStyle = '#ffd166';
+        g.setLineDash([4 / ppm, 3 / ppm]);
+        g.beginPath();
+        sim.loopPath.forEach(([tx, ty], i) => (i ? g.lineTo(tx - x, -(ty - y)) : g.moveTo(tx - x, -(ty - y))));
+        g.stroke();
+        g.setLineDash([]);
+      }
       g.restore();
       // landmarks (drawn upright, clamped to the edge when outside the map)
       g.font = '18px system-ui, sans-serif';
@@ -199,6 +207,12 @@ function NavSources() {
         <option value="flow">👁 optical flow</option>
         <option value="keyframe">👁 keyframe VO</option>
       </select>
+      {cam !== 'off' && (
+        <button className={`play-small ${s.loop ? 'on' : ''}`} onClick={() => sim.send('loop', { on: !s.loop })}
+          title="Loop closure: remember the ground every 1.5 m; when it's back somewhere it has been, recognise it and fix the drift.">
+          🔁 {s.loop ? `${s.loop.closures} loops` : 'remember places'}
+        </button>
+      )}
       <span>position from: <b>{from}</b></span>
     </div>
   );

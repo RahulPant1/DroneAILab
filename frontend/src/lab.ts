@@ -69,6 +69,10 @@ export interface MapExtra {
   gaps?: [number, number][]; // survey: spots no photo covered
   pads?: [number, number, number][]; // landing pads: x, y, marker size
   estimate?: [number[], number[]]; // where the drone THOUGHT it was (x list, y list)
+  estimate_alt?: [number[], number[]]; // a second estimated path (e.g. without loop closure), drawn red dashed
+  estimate_label?: string;
+  estimate_alt_label?: string;
+  tags_label?: string;
   window?: [number, number, number, number]; // x0, x1, y0, y1: zoom the map to this area
   first_index?: number; // draw the paths from this sample on (e.g. only near the pad)
   gates?: [number, number, number, number, number][]; // race rings: x, y, heading (deg), radius, passed (1/0)

@@ -41,6 +41,7 @@ RANGEFINDER_NOISE_M = 0.02
 MIN_HEIGHT_M = 0.25  # on the ground the camera sees nothing useful
 QUALITY_MIN = 8.0  # match quality (peak-to-sidelobe ratio) below this = "I can't see anything to track" (rejected)
 MAX_SHIFT_PX = 20.0  # a bigger jump is too far to trust (the overlap gets small)
+MAX_ZOOM = 0.12  # height changed more than 12 % between two pictures (a fast climb near the ground): don't trust it
 REKEY_SHIFT_PX = 8.0  # keyframe mode: take a new keyframe when the picture has slid this far (quality falls with the slide: ~100 at 1 px, ~20 at 10 px)...
 REKEY_YAW_RAD = math.radians(4.0)  # ...or turned this much (phase correlation only measures sliding, not turning)
 FLOW_PIXEL_SIGMA = 0.2  # what we tell the EKF about matching noise, in pixels
@@ -138,20 +139,14 @@ LOWPASS_CYCLES_PX = 0.1  # keep the coarse pattern, drop the pixel noise (plain 
 _LOWPASS = np.exp(-(_FX**2 + _FY**2) / (2 * LOWPASS_CYCLES_PX**2))
 
 
-def phase_correlate(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
-    """How far picture b has slid compared with picture a: (du, dv) in pixels (content at pixel p in a is at p + d in
-    b), and the QUALITY of the match: how far the correlation peak stands out from everything else (peak-to-sidelobe
-    ratio: ~3-5 for noise or a featureless floor, 10+ for a solid match).
-
-    Phase correlation: in the Fourier domain a shift is a phase ramp, so keep only the phase of A* x B and transform
-    back: a sharp peak sits at the shift. Every frequency gets equal weight, which also boosts the camera's pixel
-    noise, so the finest frequencies are faded out (a Gaussian low-pass); the peak is then Gaussian-shaped, and a
-    Gaussian fit through it and its neighbours finds its middle to about 0.05 px."""
-    fa = np.fft.fft2((a - a.mean()) * _HANN)
-    fb = np.fft.fft2((b - b.mean()) * _HANN)
+def _correlate(a: np.ndarray, b: np.ndarray, wb: np.ndarray) -> np.ndarray:
+    fa = np.fft.fft2((a - (a * _HANN).sum() / _HANN.sum()) * _HANN)
+    fb = np.fft.fft2((b - (b * wb).sum() / wb.sum()) * wb)
     cross = fb * np.conj(fa)
-    cross = cross / (np.abs(cross) + 1e-9) * _LOWPASS
-    r = np.fft.ifft2(cross).real
+    return np.fft.ifft2(cross / (np.abs(cross) + 1e-9) * _LOWPASS).real
+
+
+def _peak(r: np.ndarray) -> tuple[float, float, float, int, int]:
     iv, iu = np.unravel_index(int(np.argmax(r)), r.shape)
     H, W = r.shape
     c = r[iv, iu]
@@ -169,13 +164,58 @@ def phase_correlate(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
         du -= W
     if dv > H / 2:
         dv -= H
+    return float(du), float(dv), float(c), int(iv), int(iu)
+
+
+def phase_correlate(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
+    """How far picture b has slid compared with picture a: (du, dv) in pixels (content at pixel p in a is at p + d in
+    b), and the QUALITY of the match: how far the correlation peak stands out from everything else (peak-to-sidelobe
+    ratio: ~3-5 for noise or a featureless floor, 10+ for a solid match).
+
+    Phase correlation: in the Fourier domain a slide is a phase ramp, so keep only the phase of A* x B and transform
+    back: a sharp peak sits at the slide. Every frequency gets equal weight, which also boosts the camera's pixel
+    noise, so the finest frequencies are faded out (a Gaussian low-pass); the peak is then Gaussian-shaped, and a
+    Gaussian fit through it and its neighbours finds its middle to about 0.05 px.
+
+    Two passes: the window that fades the picture's edges also pulls the answer toward zero (about 1.5 % short: the
+    same slide seen through a window that DIDN'T move). The second pass moves picture b's window along by the first
+    answer, so both windows sit on the same patch of ground. (Real flow sensors are calibrated for what's left:
+    ArduPilot's FLOW_FXSCALER.)"""
+    du, dv, _, _, _ = _peak(_correlate(a, b, _HANN))
+    shift = (int(round(dv)), int(round(du)))
+    r = _correlate(a, b, np.roll(_HANN, shift, axis=(0, 1)) if shift != (0, 0) else _HANN)
+    du, dv, c, iv, iu = _peak(r)
+    H, W = r.shape
     # peak-to-sidelobe ratio: the peak against the rest, leaving out the peak's own neighbourhood
     mask = np.ones_like(r, dtype=bool)
     rows, cols = (np.arange(iv - 4, iv + 5) % H), (np.arange(iu - 4, iu + 5) % W)
     mask[np.ix_(rows, cols)] = False
     side = r[mask]
     psr = (c - side.mean()) / max(side.std(), 1e-12)
-    return float(du), float(dv), float(psr)
+    return du, dv, float(psr)
+
+
+def zoom_about(img: np.ndarray, k: float, centre: tuple[float, float] | None = None) -> np.ndarray:
+    """The picture as it would look from k times further away (k > 1 = after climbing): pixel p of the result shows
+    what was at centre + (p - centre) x k. The centre is where the picture grows from when the camera moves straight
+    up: the point straight below the drone (not the middle of the picture when it's tilted). Edges repeat."""
+    H, W = img.shape
+    cx, cy = centre if centre is not None else ((W - 1) / 2, (H - 1) / 2)
+    ys = np.clip(cy + (np.arange(H) - cy) * k, 0, H - 1)
+    xs = np.clip(cx + (np.arange(W) - cx) * k, 0, W - 1)
+    y0, x0 = np.minimum(ys.astype(int), H - 2), np.minimum(xs.astype(int), W - 2)
+    ty, tx = (ys - y0)[:, None], (xs - x0)[None, :]
+    a, b = img[y0][:, x0], img[y0][:, x0 + 1]
+    c, d = img[y0 + 1][:, x0], img[y0 + 1][:, x0 + 1]
+    return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+
+
+def _below_px(R_wc: np.ndarray, cam: Camera = FLOW_CAMERA) -> tuple[float, float]:
+    """Pixel (x, y) of the point straight below the camera (where a climb zooms the picture from)."""
+    d = R_wc.T @ np.array([0.0, 0.0, -1.0])
+    f = cam.focal_px
+    z = max(d[2], 1e-3)
+    return f * d[0] / z + (cam.width - 1) / 2, f * d[1] / z + (cam.height - 1) / 2
 
 
 @dataclass
@@ -225,6 +265,7 @@ class FlowNav:
         self.every = max(1, int(round(1.0 / (RATE_HZ * PHYSICS_DT_S))))
         self.rng = np.random.default_rng([seed, 77])
         self.ref: Frame | None = None
+        self.ref_source = "rangefinder"
         self.last_img: np.ndarray | None = None
         self.quality = 0.0
         self.shift_px = (0.0, 0.0)
@@ -276,11 +317,20 @@ class FlowNav:
         self.range_m = rng_m
         cur = Frame(img, R_est, rng_m, e.pos_m.copy(), truth.time_s)
         if self.ref is None:
-            self.ref = cur
+            self.ref, self.ref_source = cur, self.height_source
             return
-        du, dv, q = phase_correlate(self.ref.img, img)
+        if self.height_source != self.ref_source:  # rangefinder <-> barometer: heights not comparable, start afresh
+            self.ref, self.ref_source = cur, self.height_source
+            return
+        # Climbing or sinking ZOOMS the picture, which phase correlation (it only knows sliding) can't follow: zoom the
+        # reference to the current height first, about the point straight below the drone. Too much zoom in one step
+        # (a fast climb, low down) = skip the frame.
+        k = (rng_m * -R_est[2, 2]) / (self.ref.range_m * -self.ref.R_est[2, 2])  # ratio of the HEIGHTS
+        ref_img = self.ref.img if abs(k - 1) < 0.005 else zoom_about(self.ref.img, k, _below_px(self.ref.R_est))
+        du, dv, q = phase_correlate(ref_img, img)
+        du, dv = du * k, dv * k  # back to the reference picture's own scale (that's what displacement() expects)
         self.quality, self.shift_px = q, (du, dv)
-        good = q >= QUALITY_MIN and math.hypot(du, dv) <= MAX_SHIFT_PX
+        good = q >= QUALITY_MIN and math.hypot(du, dv) <= MAX_SHIFT_PX and abs(k - 1) <= MAX_ZOOM
         if not good:
             self.n_low_quality += 1
         f = FLOW_CAMERA.focal_px
@@ -292,7 +342,7 @@ class FlowNav:
                 self.measured_vel = v
                 r = (FLOW_PIXEL_SIGMA * rng_m / f / dt) ** 2 + 0.05**2
                 fused = ekf.fuse_velocity_xy("flow", v, r)
-            self.ref = cur  # always compare with the previous picture
+            self.ref, self.ref_source = cur, self.height_source  # always compare with the previous picture
         else:  # keyframe
             if good:
                 d = displacement(self.ref, cur, du, dv, f)
@@ -302,6 +352,7 @@ class FlowNav:
             if not good or math.hypot(du, dv) > REKEY_SHIFT_PX or yaw_turn > REKEY_YAW_RAD:
                 # a new keyframe, remembered at where the drone believes it is NOW (any error so far stays)
                 self.ref = Frame(img, R_est, rng_m, ekf.state.pos_m.copy(), truth.time_s)
+                self.ref_source = self.height_source
                 self.n_keyframes += 1
         if good and not fused:
             self.n_rejected += 1

@@ -27,13 +27,15 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
       }),
     [runs, xCh, yCh, from],
   );
-  const estPath = useMemo(() => {
-    if (!extra.estimate) return null;
-    const [ex, ey] = extra.estimate;
+  const toPath = (e?: [number[], number[]]) => {
+    if (!e) return null;
+    const [ex, ey] = e;
     const pts: string[] = [];
     for (let i = from; i < ex.length; i += 2) pts.push(`${ex[i]},${-ey[i]}`);
     return pts.join(' ');
-  }, [extra.estimate, from]);
+  };
+  const estPath = useMemo(() => toPath(extra.estimate), [extra.estimate, from]); // eslint-disable-line react-hooks/exhaustive-deps
+  const altPath = useMemo(() => toPath(extra.estimate_alt), [extra.estimate_alt, from]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bounds that fit everything, plus a 1 m border.
   const b = useMemo(() => {
@@ -95,6 +97,7 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
               strokeWidth={size * 0.25} />
           </g>
         ))}
+        {altPath && <polyline points={altPath} className="map-flown map-estimate map-estimate-alt" />}
         {estPath && <polyline points={estPath} className="map-flown map-estimate" />}
         {(extra.tags ?? []).map(([x, y], i) => <circle key={`t${i}`} cx={x} cy={-y} r={Math.max(0.3, span * 0.005)} className="map-tag" />)}
         {extra.obstacles.map((o, i) => (
@@ -156,7 +159,9 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
         {runs.map((r, i) => (
           <span key={i}><i className="sw" style={{ background: RUN_COLORS[i % 2] }} /> {runs.length > 1 ? `${r.name}: flown` : 'flown path'}</span>
         ))}
-        {extra.estimate && <span><i className="sw est" /> where it thought it was</span>}
+        {extra.estimate && <span><i className="sw est" /> {extra.estimate_label ?? 'where it thought it was'}</span>}
+        {extra.estimate_alt && <span><i className="sw est alt" /> {extra.estimate_alt_label ?? 'estimate (other run)'}</span>}
+        {extra.tags && extra.tags_label && <span><i className="sw tag" /> {extra.tags_label}</span>}
         {extra.photos && <span><i className="sw photo" /> photo footprints</span>}
         {extra.gates && <span><span className="map-gate-key ok">┃</span> ring flown through <span className="map-gate-key missed">┃</span> missed</span>}
         {extra.gaps && extra.gaps.length > 0 && <span className="map-gap-key">● gap</span>}

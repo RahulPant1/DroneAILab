@@ -15,7 +15,8 @@ export default function FlowView() {
     return sim.subscribeState(() => {
       const fl = sim.latest?.flow ?? null;
       if (fl?.image && fl.w && fl.h) img.current = { image: fl.image, w: fl.w, h: fl.h };
-      const key = fl ? `${fl.ok}${fl.quality}${fl.image ? 1 : 0}${fl.height_source}` : '';
+      const lp = sim.latest?.loop;
+      const key = fl ? `${fl.ok}${fl.quality}${fl.image ? 1 : 0}${fl.height_source}${lp?.places}${lp?.closures}` : '';
       if (key !== shown) {
         shown = key;
         setF(fl);
@@ -59,6 +60,7 @@ export default function FlowView() {
   }, [f]);
 
   if (!f) return null;
+  const lp = sim.latest?.loop ?? null;
   const w = (img.current?.w ?? 64) * SCALE, h = (img.current?.h ?? 64) * SCALE;
   return (
     <div className="flow-view" title="What the downward flow camera sees (64 × 64 pixels, 42° wide; top = the drone's nose). It measures how far the picture slides between two frames, 20 times a second. Yellow arrow = how it thinks the drone is moving.">
@@ -67,6 +69,11 @@ export default function FlowView() {
         👁 {f.method === 'flow' ? 'optical flow' : 'keyframe VO'} ·{' '}
         {f.ok ? <b className="flow-ok">✅ tracking</b> : <b className="flow-bad">❌ can't see the ground</b>}
       </div>
+      {lp && (
+        <div className="small" title="Every 1.5 m it keeps a little north-up map tile of the ground. When it's back somewhere it has been, it matches the view with the tile and corrects its drift.">
+          🔁 remembers {lp.places} places · {lp.closures} loops closed{lp.last_fix_m !== null && lp.closures > 0 ? ` · last fix ${lp.last_fix_m.toFixed(2)} m` : ''}
+        </div>
+      )}
       <div className="small muted">
         quality {f.quality.toFixed(0)} (needs {f.quality_min}) · height {f.range_m?.toFixed(1) ?? '–'} m ({f.height_source === 'baro' ? 'barometer: too high for the rangefinder' : 'rangefinder'})
       </div>

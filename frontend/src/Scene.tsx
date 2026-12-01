@@ -14,6 +14,7 @@ import World from './World';
 import ExploreView from './ExploreView';
 import FarmView, { siteBounds } from './FarmView';
 import Label from './Label3D';
+import LoopView from './LoopView';
 import RaceView, { raceBounds } from './RaceView';
 import { sim, useSimUi, type Vec3 } from './sim';
 
@@ -555,6 +556,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
         <ArduPilotTruth />
         <LidarView />
         <ExploreView />
+        <LoopView />
         {onGroundClick && <GroundClick onClick={onGroundClick} />}
       </group>
       <OrbitControls makeDefault target={[0, 0.5, 0]} maxPolarAngle={Math.PI / 2 - 0.02} />

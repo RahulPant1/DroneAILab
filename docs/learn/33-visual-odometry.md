@@ -8,6 +8,8 @@ Without GPS, the EKF only has the accelerometer. Every tiny error in it, or in t
 ## How the camera measures movement
 1. **The picture:** 64 × 64 pixels, looking straight down, 20 times a second. That's all it needs (the PMW3901 flow chip has 35 × 35).
 2. **How far did it slide?** *Phase correlation*: in the Fourier transform, a slide is a phase change. Keep only the phase, transform back, and a sharp peak sits at the slide, to **0.05 pixel**.
+   - The window that fades the picture's edges pulls the answer about 1.5 % short, so it measures twice: the second time with the window moved along by the first answer (ArduPilot calibrates the same thing with `FLOW_FXSCALER`).
+   - Climbing *zooms* the picture, which phase correlation can't follow. So the old picture is first zoomed to the new height (from the rangefinder), about the point straight below the drone.
    - Pure phase also boosts the camera's pixel noise, so the finest detail is faded out first (a low-pass).
    - How sharply the peak stands out is the **quality** score. Below 8 the picture is thrown away.
 3. **Pixels → metres:** a slide is really an angle. Two things change it: moving sideways, and simply **tilting**. Using the gyro's attitude at both moments removes the tilt. The rangefinder's distance then turns the angle into metres.
@@ -19,12 +21,12 @@ Without GPS, the EKF only has the accelerometer. Every tiny error in it, or in t
 | Run | Error after the flight |
 |---|---|
 | No camera, hover 60 s | **95 m** |
-| Optical flow over grass, hover 60 s | 0.11 m |
+| Optical flow over grass, hover 60 s | 0.14 m |
 | Keyframe VO over grass, hover 60 s | **0.02 m** |
-| Optical flow, two laps of a 10 m square (80 m) | 0.16 m (0.2 % of the distance) |
-| Keyframe VO, the same square | 0.26 m (258 keyframes) |
-| 20 m up (above the 12 m rangefinder: height from the barometer) | 0.34 m |
-| Over a **plain carpet** | 95 m: 99.9 % of pictures failed the quality test, so it *knew* it couldn't see |
+| Optical flow, two laps of a 10 m square (80 m) | 0.10 m (0.1 % of the distance) |
+| Keyframe VO, the same square | 0.46 m (257 keyframes) |
+| 20 m up (above the 12 m rangefinder: height from the barometer) | 0.8 to 2.1 m (depends on the run) |
+| Over a **plain carpet** | as bad as no camera: 99.6 % of pictures failed the quality test, so it *knew* it couldn't see |
 | Over a **lake**, ripples drifting at 0.47 m/s | **28 m**, confidently wrong |
 
 - **Water is the trap.** The camera tracked happily (quality 35), but it tracked the *water*. The drone "corrected" for movement that wasn't there, and drifted away with the waves. No quality score can catch it, because the match is real, just of the wrong thing.

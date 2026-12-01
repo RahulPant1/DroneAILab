@@ -51,6 +51,7 @@ export interface SimState {
   ground: string | null; // 🌍 what's under the drone in the open world ("grass", "water", ...); null elsewhere
   cruise_m_s: number; // 🐇 how fast the keys fly
   flow: FlowStatus | null; // 👁 camera navigation (null = off)
+  loop: LoopStatus | null; // 🔁 loop closure (null = off)
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
   formation: FormationStatus | null; // set while wingmen are flying with you
@@ -403,6 +404,18 @@ export interface FlowStatus {
   h?: number;
 }
 
+/** 🔁 Loop closure (backend/vision/places.py): places remembered, loops closed. */
+export interface LoopStatus {
+  places: number;
+  closures: number;
+  attempts: number;
+  rejected: number;
+  last_fix_m: number | null;
+  version: number;
+  links: [number, number, number, number][]; // where it was when it recognised a place (x, y), and that place (x, y)
+  path?: [number, number][]; // the remembered (corrected) path, only when it changed
+}
+
 /** 🌍 The open world (backend/autonomy/openworld.py): sizes, surface names and the landmarks to find. */
 export interface Landmark { id: string; name: string; icon: string; x_m: number; y_m: number; height_m: number }
 export interface OpenWorldInfo {
@@ -448,6 +461,7 @@ class SimConnection {
   race: RaceTrack | null = null;
   terrain: TerrainInfo | null = null; // 🏔 hills / a real place (null = flat ground)
   openworld: OpenWorldInfo | null = null; // 🌍 the endless countryside (null = off)
+  loopPath: [number, number][] = []; // 🔁 the remembered path (kept between the frames that carry it)
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
@@ -480,6 +494,8 @@ class SimConnection {
       const msg = JSON.parse(event.data);
       if (msg.type === 'state') {
         this.latest = msg as SimState;
+        if (!msg.loop) this.loopPath = [];
+        else if (msg.loop.path) this.loopPath = msg.loop.path;
         if (msg.cropmaps) {
           this.cropmaps = msg.cropmaps as CropMap[];
           this.bump();

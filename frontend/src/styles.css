@@ -516,3 +516,6 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .nav-nav { background: #0f1420cc; border-radius: 10px; padding: 6px 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .nav-nav .on { background: #06d6a0; color: #0f1420; }
 .nav-nav .warn { background: #ef476f; color: #fff; }
+.map-estimate-alt { stroke: #ef476f !important; opacity: 0.7; }
+.sw.est.alt { background: #ef476f; }
+.sw.tag { background: #f4a261; border-radius: 50%; }

@@ -39,6 +39,7 @@ from .explore import FLY_ALT_M as EXPLORE_ALT_M
 from .explore import LOCAL_PLANNERS, LOCALISATION, WORLDS as EXPLORE_WORLDS
 from .explore import Explorer, World
 from backend.vision import flow as flowcam
+from backend.vision import places as placemem
 
 from . import openworld
 from .formation import SHAPE_NAMES, Formation, LeaderInfo
@@ -96,6 +97,10 @@ class MissionSim(RealtimeSim):
         self._terrain_version = 0
         self.flow_method = "off"  # 👁 camera navigation (vision/flow.py): off | flow | keyframe; kept across resets
         self.flow_nav: flowcam.FlowNav | None = None
+        self.loop_on = True  # 🔁 recognise places (loop closure) while camera navigation is on; kept across resets
+        self.loop_closer: placemem.LoopCloser | None = None
+        self._loop_seen = 0
+        self._loop_sent = -1
         self._flow_sent_s = -1.0
         self.openworld = False  # 🌍 the endless countryside (openworld.py); off = the usual empty field
         self._ow_collider = openworld.Collider()
@@ -361,6 +366,7 @@ class MissionSim(RealtimeSim):
                 f"or moving ground (roads from high up, water) it can't tell.{extra}")
 
     def _make_flow_nav(self) -> None:
+        self.loop_closer, self._loop_seen, self._loop_sent = None, 0, -1
         if self.flow_method in ("off", "none"):
             self.flow_nav = None
             return
@@ -370,8 +376,47 @@ class MissionSim(RealtimeSim):
             surface = "grass"
             boxes = (lambda x, y, r: [b for b in self.mission.obstacles if b.distance_2d(x, y) <= r]) if self.mission else None
         self.flow_nav = flowcam.FlowNav(self.flow_method, surface, seed=self.seed, boxes_fn=boxes)
+        if self.loop_on:
+            self.loop_closer = placemem.LoopCloser(surface, self.seed, boxes)
         if self.sim.estimator is not None and self.state.on_ground:
             self.sim.estimator.settled = True  # on the pad it knows where it is: the camera doesn't need a GPS fix
+
+    def set_loop(self, on: bool) -> str:
+        """🔁 Recognise places it has flown over before, and use them to undo the camera's drift (loop closure)."""
+        self.loop_on = bool(on)
+        if self.flow_nav is None:
+            return "🔁 Saved. It works together with 👁 camera navigation: switch that on." if on else "🔁 Place recognition off."
+        if on and self.loop_closer is None:
+            boxes = self.flow_nav.boxes_fn
+            self.loop_closer = placemem.LoopCloser(self.flow_nav.surface, self.seed, boxes)
+            self._loop_seen, self._loop_sent = 0, -1
+            return ("🔁 Remembering places from here on: every 1.5 m it keeps a little map tile. Fly a loop and come back: "
+                    "when it recognises the ground, it corrects its drift.")
+        if not on:
+            self.loop_closer = None
+            return "🔁 Place recognition off: the camera's small errors just add up now."
+        return "🔁 Already remembering places."
+
+    def _loop_notices(self) -> None:
+        lc = self.loop_closer
+        for c in lc.closures[self._loop_seen:]:
+            if c.fix_m >= 0.25:
+                self.notices.append(f"🔁 I know this place! I flew over it {c.ago_m:.0f} m ago. Moved my position "
+                                    f"estimate by {c.fix_m:.2f} m.")
+        self._loop_seen = len(lc.closures)
+
+    def _loop_snapshot(self) -> dict | None:
+        lc = self.loop_closer
+        if lc is None:
+            return None
+        out = {**lc.stats(), "version": lc.version,
+               "links": [[*c.at, *c.seen] for c in lc.closures[-12:]]}
+        # the remembered path: only when it changed, at most twice a second
+        if lc.version != self._loop_sent and self.state.time_s - getattr(self, "_loop_path_s", -1.0) >= 0.5:
+            out["path"] = lc.path(every=2)
+            self._loop_sent = lc.version
+            self._loop_path_s = self.state.time_s
+        return out
 
     def failsafe_active(self) -> bool:
         """The GPS-loss failsafe, unless the camera is giving the EKF good measurements (like ArduPilot switching its
@@ -822,6 +867,10 @@ class MissionSim(RealtimeSim):
     def next_setpoint(self, dt_s: float) -> Setpoint:
         if self.flow_nav is not None:
             self.flow_nav.before_step(self.sim)  # 👁 20 times a second: a picture, a match, an EKF update
+            if self.loop_closer is not None and self.sim.step_count % 25 == 0:
+                self.loop_closer.step(self.sim)  # 🔁 remember places, recognise old ones
+                if len(self.loop_closer.closures) != self._loop_seen:
+                    self._loop_notices()
         sp = self._leader_setpoint(dt_s)
         if self.formation.count:
             self._step_formation(sp, dt_s)
@@ -972,6 +1021,8 @@ class MissionSim(RealtimeSim):
             return self.load_openworld(bool(args.get("on", True)))
         if cmd == "flow":
             return self.set_flow(str(args.get("method", "off")))
+        if cmd == "loop":
+            return self.set_loop(bool(args.get("on", True)))
         if cmd == "formation":
             return self.set_formation(args.get("count", 0), args.get("shape", "v"), args.get("spacing_m", 1.5), args.get("avoid", True))
         if cmd == "mission":
@@ -1028,6 +1079,7 @@ class MissionSim(RealtimeSim):
         snap["explore"] = self._explore_snapshot()
         snap["ground"] = self._ground_name()  # 🌍 what's under the drone in the open world
         snap["flow"] = self._flow_snapshot()
+        snap["loop"] = self._loop_snapshot()
         if self.terrain:
             x, y, z = (float(v) for v in self.state.pos_m)
             snap["terrain_agl_m"] = round(z - self.terrain.height(x, y), 2)  # height above the ground below

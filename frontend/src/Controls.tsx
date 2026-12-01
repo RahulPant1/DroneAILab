@@ -557,6 +557,7 @@ function SensorBar({ s, status, onLearn }: { s: SimState | null; status: string;
         <button className="link" onClick={() => onLearn('08-exp-sensor-noise')}>📖 Learn: sensors, GPS and failsafe</button>
         <button className="link" onClick={() => onLearn('24-kalman-filter')}>📖 Learn: Kalman filter</button>
         <button className="link" onClick={() => onLearn('33-visual-odometry')}>📖 Learn: flying without GPS</button>
+        <button className="link" onClick={() => onLearn('35-loop-closure')}>📖 Learn: loop closure</button>
       </div>
       <div className="row small">
         <label className="inline" title="No GPS fixes at all (jamming, indoors, under a bridge). Position then comes from the motion sensors only, and drifts away fast.">
@@ -569,6 +570,9 @@ function SensorBar({ s, status, onLearn }: { s: SimState | null; status: string;
             <option value="flow">optical flow</option>
             <option value="keyframe">keyframe VO</option>
           </select>
+        </label>
+        <label className="inline" title="Loop closure: keep a little map tile of the ground every 1.5 m; when the drone is back somewhere it has been, it recognises it and corrects the camera's drift (needs 👁 camera on).">
+          <input type="checkbox" checked={s?.flow ? !!s.loop : true} disabled={off || !s?.flow} onChange={(e) => sim.send('loop', { on: e.target.checked })} /> 🔁 recognise places
         </label>
         <label className="inline" title="Every GPS fix jumps 5 m east (multipath, a bad satellite). The complementary filter follows it, so the drone flies 5 m west. The EKF's innovation gate rejects it, for up to 10 s.">
           <input type="checkbox" checked={sensors.glitch} disabled={gpsOff} onChange={(e) => change({ glitch: e.target.checked })} /> ⚡ GPS glitch
