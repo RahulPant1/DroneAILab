@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import FieldMap from './FieldMap';
 import MissionPlanner from './MissionPlanner';
-import { api, compassName, sim, useSimUi, useThrottledState, type EkfHealth, type SimState } from './sim';
+import { api, compassName, sim, useSimUi, useThrottledState, type EkfHealth, type GotoMode, type SimState } from './sim';
 import SitlBar from './SitlPanel';
 import VoiceBar, { speak } from './Voice';
 
@@ -286,6 +286,7 @@ function ExploreBar({ s, offline, onLearn }: { s: SimState | null; offline: bool
       <label className="inline" title="Click a spot on the ground in the 3D view: the drone finds its own way there with its lidar (any scene). Dragging still turns the view.">
         <input type="checkbox" checked={clickGo} onChange={(ev) => { sim.clickToGo = ev.target.checked; setClickGo(ev.target.checked); }} /> 📍 click the ground to send it
       </label>
+      <GotoModePicker />
       <button className="link" onClick={() => onLearn('26-exploration')}>📖 Learn: exploration</button>
       {e && (
         <span className="keys">
@@ -655,4 +656,41 @@ export function useTerrains(): { id: string; title: string; downloaded: boolean 
     fetch('/api/terrain').then((r) => r.json()).then(setPlaces).catch(() => setPlaces([]));
   }, []);
   return places;
+}
+
+/** 🧗 How a click-to-go may use height: around only, over at a safe height, or the 3D lidar's cheapest way. */
+export function GotoModePicker() {
+  const [mode, setMode] = useState(sim.gotoMode);
+  const [safe, setSafe] = useState(sim.gotoSafeAlt);
+  return (
+    <span className="inline">
+      <select value={mode} onChange={(e) => { sim.gotoMode = e.target.value as GotoMode; setMode(sim.gotoMode); }}
+        title="Around: flat lidar, at flying height (can't leave a walled place). Over: climbs to the safe height and flies straight, trusting that number like a real RTL height. 3D lidar: measures how tall things are and picks around or over by energy.">
+        <option value="3d">🧗 3D lidar: around or over (energy)</option>
+        <option value="over">⬆ Over at a safe height</option>
+        <option value="flat">↔ Around only (flat lidar)</option>
+      </select>
+      {mode === 'over' && (
+        <label className="inline" title="Like ArduPilot's RTL_ALT_M: it must be above the tallest thing on the way. Walls here are 4 m, trees 6 m.">
+          safe <input type="number" min={2} max={15} step={1} value={safe} style={{ width: 48 }}
+            onChange={(e) => { sim.gotoSafeAlt = Number(e.target.value); setSafe(sim.gotoSafeAlt); }} /> m
+        </label>
+      )}
+      <RouteNote />
+    </span>
+  );
+}
+
+function RouteNote() {
+  const s = useThrottledState(2);
+  const r = s?.explore?.route;
+  if (!r) return null;
+  const kj = (e: { energy_j: number } | null | undefined) => (e ? `${(e.energy_j / 1000).toFixed(1)} kJ` : '–');
+  const chosen = r.route ?? r.over;
+  return (
+    <span className="keys" title="Energy: level flight ≈ hover power × time; climbing also lifts the weight through ~50 % efficient props, so 1 m up costs about as much as 1.5-2 m level.">
+      {r.chosen === 'over' ? `⬆ over, up to ${chosen?.top_m} m` : '↔ around'} · {kj(chosen)}
+      {r.mode === '3d' && ` (around ${kj(r.around)} · over ${kj(r.over)})`}
+    </span>
+  );
 }

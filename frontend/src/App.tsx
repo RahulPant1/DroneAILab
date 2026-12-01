@@ -115,7 +115,7 @@ export default function App() {
           <section className="viewport">
             <div className="canvas-wrap">
               <Scene armLength={config?.arm_length_m ?? 0.225} follow={follow}
-                onGroundClick={(x, y) => { if (sim.clickToGo) sim.send('goto_point', { x_m: x, y_m: y }); }} />
+                onGroundClick={(x, y) => { if (sim.clickToGo) sim.goto(x, y); }} />
               <MessageBar />
               <RaceHud />
               <CameraView />

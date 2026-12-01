@@ -389,7 +389,7 @@ class MissionSim(RealtimeSim):
         return (f"🗺 Exploring {w.title} with only its lidar. Local planner: {LOCAL_PLANNERS[local]}; position: {how}."
                 f"{who} Grey floor = unknown, light = seen free, red = walls it has mapped. Any flying button takes over.")
 
-    def start_goto(self, x_m: float, y_m: float) -> str:
+    def start_goto(self, x_m: float, y_m: float, mode: str = "3d", safe_alt_m: float | None = None) -> str:
         """📍 Fly to a clicked spot, finding the way with the lidar (in any scene). In an exploration world it keeps
         the map it has already built; elsewhere it starts a fresh map (it doesn't get the obstacle list)."""
         x, y = float(x_m), float(y_m)
@@ -405,12 +405,15 @@ class MissionSim(RealtimeSim):
         s = self.state
         ex = self.explorer
         reuse = ex is not None and self.course_id and self.course_id.startswith("explore_")
+        sx, sy = float(s.pos_m[0]), float(s.pos_m[1])
         if reuse:
             x0, x1, y0, y1 = ex.w.bounds
-            if not (x0 <= x <= x1 and y0 <= y <= y1):
-                raise ValueError("That's outside this world: click inside the walls.")
+            outside = not (x0 <= x <= x1 and y0 <= y <= y1)
+            if outside and mode == "flat":
+                raise ValueError("That's outside the walls, and 'around only' can't climb: pick 'over' or '3D lidar'.")
+            if outside and math.hypot(x - sx, y - sy) > GOTO_MAX_M:
+                raise ValueError(f"That's {math.hypot(x - sx, y - sy):.0f} m away: click within {GOTO_MAX_M:.0f} m of the drone.")
         else:
-            sx, sy = float(s.pos_m[0]), float(s.pos_m[1])
             if math.hypot(x - sx, y - sy) > GOTO_MAX_M:
                 raise ValueError(f"That's {math.hypot(x - sx, y - sy):.0f} m away: click within {GOTO_MAX_M:.0f} m of the drone.")
             pad = 8.0
@@ -419,7 +422,8 @@ class MissionSim(RealtimeSim):
             ex = Explorer(World("here", boxes, (sx, sy), bounds), "dwa", "gps", False, self.seed)
             self.explorer = ex
             self.explore_args = {"world": "here", "local": "dwa", "localisation": "gps", "movers": False}
-        ex.set_target(x, y)
+        ex.set_target(x, y, mode=mode, safe_alt_m=safe_alt_m)
+        ex.energy = self._energy_model()
         self._explore_events_seen = len(ex.events)
         self._explore_map_sent_s = -1.0
         flying = self.pilot.sp.armed and not s.on_ground
@@ -427,7 +431,20 @@ class MissionSim(RealtimeSim):
         if not flying:
             self.pilot.takeoff(s, max(EXPLORE_ALT_M, float(self.pilot.sp.alt_m) if self.pilot.sp.armed else EXPLORE_ALT_M))
         how = "with what its lidar has mapped so far" if reuse else "with only its lidar: it doesn't know where the obstacles are"
-        return f"📍 Going to ({x:.1f}, {y:.1f}) {how}. It plans a way, and replans when it sees something in the way."
+        way = {"flat": "around things, at flying height",
+               "over": f"OVER everything: up to the safe height {ex.safe_alt_m:g} m, straight across",
+               "3d": "with a 3D lidar: around or over, whichever costs less energy"}[mode]
+        return f"📍 Going to ({x:.1f}, {y:.1f}) {how}, {way}. It replans when it sees something in the way."
+
+    def _energy_model(self):
+        """🧗 Energy per metre for this drone: its mass, and its hover power (measured now if hovering)."""
+        from .flyover import Energy
+
+        m = float(self.config.mass_kg)
+        p = float(self.sim.physics.last_rotor_power_w)
+        if not (self.pilot.sp.armed and not self.state.on_ground and p > 1.0):
+            p = 120.0 * m ** 1.5  # a typical drone, until it's been seen hovering
+        return Energy(mass_kg=m, hover_w=p)
 
     def _explore_setpoint(self, s: State, dt_s: float) -> Setpoint:
         ex = self.explorer
@@ -478,6 +495,11 @@ class MissionSim(RealtimeSim):
                "path": [[round(x, 2), round(y, 2)] for x, y in ex.path],
                "goal": [round(v, 2) for v in ex.grid.center(*ex.goal)] if ex.goal is not None else None,
                "target": [round(v, 2) for v in ex.target] if ex.target is not None else None,
+               "path_alt": [round(a, 2) for a in ex.path_alt] if ex.target is not None and ex.goto_mode != "flat" else None,
+               "goto_mode": ex.goto_mode if ex.target is not None else None, "alt_cmd": round(ex.alt_cmd, 2),
+               "route": ex.route_info,
+               "cloud": (np.round(ex.hmap.hits[:: max(1, len(ex.hmap.hits) // 300)], 2).tolist()
+                         if ex.hmap is not None and ex.target is not None and len(ex.hmap.hits) else None),
                "people": movers,
                "tracked": [[round(float(m["c"][0]), 2), round(float(m["c"][1]), 2), round(float(m["v"][0]), 2),
                             round(float(m["v"][1]), 2)] for m in ex.movers_seen]}
@@ -835,7 +857,7 @@ class MissionSim(RealtimeSim):
                          "position will now drift. Pick Kalman (EKF) again to bring it back.")
             return text
         if cmd == "goto_point":
-            return self.start_goto(args.get("x_m"), args.get("y_m"))
+            return self.start_goto(args.get("x_m"), args.get("y_m"), str(args.get("mode", "3d")), args.get("safe_alt_m"))
         if cmd == "explore":
             return self.start_explore(str(args.get("world", "rooms")), str(args.get("local", "dwa")),
                                       str(args.get("localisation", "gps")), bool(args.get("movers", False)))

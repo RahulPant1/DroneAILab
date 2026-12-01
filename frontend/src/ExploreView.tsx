@@ -45,7 +45,9 @@ export default function ExploreView() {
     const spot = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 24), new THREE.MeshBasicMaterial({ color: '#ffd166' }));
     spot.position.z = 0.04;
     pin.add(pole, flag, spot);
-    return { path, goal, people, rings, arrows, pin };
+    const cloud = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#4cc9f0', size: 0.08 }));
+    cloud.frustumCulled = false;
+    return { path, goal, people, rings, arrows, pin, cloud };
   }, []);
   const m4 = useMemo(() => new THREE.Matrix4(), []);
   const group = useRef<THREE.Group>(null);
@@ -81,7 +83,10 @@ export default function ExploreView() {
     }
     // path + goal at flying height
     const z = sim.latest ? Math.max(0.2, sim.latest.pos_m[2]) : 1.5;
-    objs.path.geometry.setFromPoints(e.path.map(([x, y]) => new THREE.Vector3(x, y, z)));
+    const alts = e.path_alt && e.path_alt.length === e.path.length ? e.path_alt : null; // 🧗 the planned heights
+    objs.path.geometry.setFromPoints(e.path.map(([x, y], i) => new THREE.Vector3(x, y, alts ? alts[i] : z)));
+    objs.cloud.visible = !!e.cloud;
+    if (e.cloud) objs.cloud.geometry.setFromPoints(e.cloud.map(([x, y, h]) => new THREE.Vector3(x, y, h)));
     objs.pin.visible = !!e.target && e.phase !== 'arrived';
     if (e.target) objs.pin.position.set(e.target[0], e.target[1], 0);
     objs.goal.visible = !!e.goal && !e.target;
@@ -119,6 +124,7 @@ export default function ExploreView() {
       <primitive object={objs.people} />
       <primitive object={objs.rings} />
       <primitive object={objs.arrows} />
+      <primitive object={objs.cloud} />
     </group>
   );
 }

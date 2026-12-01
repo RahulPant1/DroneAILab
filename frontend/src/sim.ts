@@ -277,6 +277,10 @@ export interface ExploreMap {
   ny: number;
   cells: string; // base64 bytes, ny rows of nx: 0 unknown, 1 free, 2 wall
 }
+export interface RouteEnergy { length_m: number; climb_m: number; descent_m: number; energy_j: number; top_m: number }
+export interface GotoRoute { mode: string; chosen: 'over' | 'around'; route?: RouteEnergy; over: RouteEnergy | null; around: RouteEnergy | null }
+export type GotoMode = 'flat' | 'over' | '3d';
+
 export interface ExploreStatus {
   world: string;
   local: string;
@@ -294,6 +298,11 @@ export interface ExploreStatus {
   people: [number, number, number][]; // where people really are: x, y, size
   tracked: [number, number, number, number][]; // what the drone thinks is moving: x, y, vx, vy
   map?: ExploreMap; // only every 0.5 s
+  path_alt: number[] | null; // 🧗 height (m) at each path point (go-to over things)
+  goto_mode: 'flat' | 'over' | '3d' | null;
+  alt_cmd: number;
+  route: GotoRoute | null;
+  cloud: [number, number, number][] | null; // the 3D lidar's latest hits (x, y, z)
 }
 
 export interface AgileStatus {
@@ -408,7 +417,12 @@ class SimConnection {
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
   voiceSeq = 0;
-  clickToGo = false; // 🔧 Engineer: clicking the ground sends the drone there (always on in 🎮 Play)
+  clickToGo = false;
+  gotoMode: GotoMode = '3d'; // 🧗 how a click-to-go may use height
+  gotoSafeAlt = 8; // m, for 'over'
+  goto(x: number, y: number): void {
+    this.send('goto_point', { x_m: x, y_m: y, mode: this.gotoMode, safe_alt_m: this.gotoSafeAlt });
+  } // 🔧 Engineer: clicking the ground sends the drone there (always on in 🎮 Play)
   status: Status = 'connecting';
   log: LogEntry[] = [];
   version = 0; // bumps on config / status / log changes (not on every state frame)

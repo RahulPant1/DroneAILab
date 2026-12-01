@@ -54,7 +54,7 @@ export default function Play({ armLength }: { armLength: number }) {
     <main className="play">
       <div className="canvas-wrap play-canvas">
         <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
-          onGroundClick={(x, y) => { sim.send('goto_point', { x_m: x, y_m: y }); if (v.talk) speak('On my way!'); }} />
+          onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
         <CameraView />
 

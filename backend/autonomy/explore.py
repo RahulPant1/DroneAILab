@@ -37,6 +37,7 @@ from backend.sim.control import Setpoint
 from backend.sim.frames import quat_to_euler
 from backend.sim.physics import State
 
+from .flyover import MAX_ALT_M, PLAN_RES_M, Energy, HeightMap, altitude_profile, cast3d, coarsen, plan_over, ring_directions, route_energy
 from .world import DRONE_RADIUS_M, Box
 
 # ---- the lidar and the map ----------------------------------------------------------------------------------------
@@ -60,7 +61,9 @@ SWITCH_MARGIN_M = 1.5  # keep the current goal unless another frontier is this m
 GOAL_REACHED_M = 0.6
 LOOKAHEAD_M = 1.5
 DONE_HOLD_S = 3.0  # no frontier left for this long = finished
-TARGET_REACHED_M = 0.4  # 📍 click-to-go: this close to the clicked spot = arrived
+TARGET_REACHED_M = 0.4
+GOTO_MODES = {"flat": "Around, at flying height (flat lidar)", "over": "Over: climb to a safe height, straight across",
+              "3d": "3D lidar: around or over, whichever costs less energy"}  # 📍 click-to-go: this close to the clicked spot = arrived
 
 # ---- local planners ------------------------------------------------------------------------------------------------
 ACCEL_M_S2 = 2.0
@@ -187,6 +190,16 @@ class Grid:
         self._steps = np.arange(0.0, RANGE_M, res / 2)
         r = int(math.ceil(KEEP_OUT_M / res))
         self._disc = [(dx, dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1) if math.hypot(dx, dy) * res <= KEEP_OUT_M]
+
+    def pad(self, left: int, right: int, down: int, up: int) -> None:
+        """Grow the map by whole cells on each side (new cells unknown), keeping everything already mapped."""
+        w = ((left, right), (down, up))
+        for name in ("L", "hx", "hy", "hn", "seen_free", "hit_count"):
+            setattr(self, name, np.pad(getattr(self, name), w))
+        self.x0 -= left * self.res
+        self.y0 -= down * self.res
+        self.nx, self.ny = self.L.shape
+        self.version += 1
 
     def index(self, x, y):
         return (np.floor((np.asarray(x) - self.x0) / self.res).astype(int),
@@ -380,6 +393,19 @@ class Explorer:
         self._next_local = 0.0
         self.phase = "explore"  # explore | done | crashed | arrived | unreachable
         self.target: tuple[float, float] | None = None  # 📍 a clicked spot to reach (instead of exploring)
+        # 🧗 how a go-to may use height (flyover.py): "flat" = at FLY_ALT_M only, "over" = climb to safe_alt_m and fly
+        # straight, "3d" = 3D lidar + height map, cheapest in energy (around or over)
+        self.goto_mode = "flat"
+        self.safe_alt_m = 8.0
+        self.energy = Energy()
+        self.hmap: HeightMap | None = None
+        self.path_alt: list[float] = []  # height for each path point (go-to in "over"/"3d")
+        self.alt_cmd = FLY_ALT_M
+        self.arrive_alt = FLY_ALT_M
+        self.route_info: dict | None = None  # the energy comparison of the last go-to plan
+        self._need: np.ndarray | None = None
+        self._climbed = False
+        self._route_said: str | None = None
         self.done = False
         self._no_frontier_since: float | None = None
         self.events: list[dict] = []
@@ -419,8 +445,9 @@ class Explorer:
         self.t = t
         truth = sim.state
         boxes = self.w.boxes(t, self.movers_on)
-        tx, ty = float(truth.pos_m[0]), float(truth.pos_m[1])
-        clear = min(b.distance_2d(tx, ty) for b in boxes) - DRONE_RADIUS_M
+        tx, ty, tz = (float(v) for v in truth.pos_m)
+        # only things reaching up to the drone's height can be hit (it may be flying over a wall)
+        clear = min((b.distance_2d(tx, ty) for b in boxes if b.height_m > tz - 0.05), default=RANGE_M) - DRONE_RADIUS_M
         self.clear_now_m = clear
         self.min_clear_m = min(self.min_clear_m, clear)
         if clear < 0 and self.phase != "crashed":
@@ -447,7 +474,17 @@ class Explorer:
         ang = BODY_ANGLES + yaw_est
         pts = np.column_stack([ex + ranges[hit] * np.cos(ang[hit]), ey + ranges[hit] * np.sin(ang[hit])])
         self._track_movers(pts)  # before the map learns this scan: "was this spot seen empty before?"
-        self.grid.integrate(ex, ey, ang, ranges)
+        if abs(float(est.pos_m[2]) - FLY_ALT_M) < 0.5:
+            # the flat map is "what's at flying height": a scan from above the walls would see them as empty
+            self.grid.integrate(ex, ey, ang, ranges)
+        if self.hmap is not None:
+            az, el = self._rings
+            r3 = cast3d(boxes, tx, ty, tz, az + yaw_true, el)
+            noisy = np.where(r3 < RANGE_M, np.clip(r3 + self.rng.normal(0, LIDAR_NOISE_M, len(r3)), 0.0, RANGE_M), r3)
+            ez = float(est.pos_m[2])
+            down = np.sin(el) < -1e-9
+            ground_r = np.where(down, ez / np.maximum(-np.sin(el), 1e-9), np.inf)
+            self.hmap.integrate(ex, ey, ez, az + yaw_est, el, noisy, ground_r)
         self.scan_pts = pts
         if int(t * 10) % 10 == 0:
             self.coverage_log.append((round(t, 1), round(self.coverage(), 4)))
@@ -540,15 +577,49 @@ class Explorer:
         self.matches += 1
 
     # ---- global: choose a frontier, plan a path ----
-    def set_target(self, x: float, y: float) -> None:
+    def grow_to(self, x: float, y: float, margin_m: float = 3.0) -> None:
+        """Make the map big enough to hold (x, y) + a margin (a click outside the walls)."""
+        g = self.grid
+        left = max(0, int(math.ceil((g.x0 - (x - margin_m)) / g.res)))
+        down = max(0, int(math.ceil((g.y0 - (y - margin_m)) / g.res)))
+        right = max(0, int(math.ceil((x + margin_m - (g.x0 + g.nx * g.res)) / g.res)))
+        up = max(0, int(math.ceil((y + margin_m - (g.y0 + g.ny * g.res)) / g.res)))
+        if left or right or down or up:
+            g.pad(left, right, down, up)
+            if self.hmap is not None:
+                self.hmap.pad(left, right, down, up)
+            self._interior = np.pad(self._interior, ((left, right), (down, up)))
+
+    def set_target(self, x: float, y: float, mode: str = "flat", safe_alt_m: float | None = None) -> None:
         """📍 Fly to (x, y) instead of exploring: plan through what's known to be free AND what hasn't been seen yet
-        (optimistic: unseen space might be open), and replan as the lidar finds walls on the way."""
+        (optimistic: unseen space might be open), and replan as the lidar finds walls on the way.
+        mode: "flat" (at flying height only), "over" (climb to safe_alt_m, straight), "3d" (3D lidar, cheapest)."""
+        if mode not in GOTO_MODES:
+            raise ValueError(f"Unknown go-to mode '{mode}'. Choose one of: {', '.join(GOTO_MODES)}.")
+        self.goto_mode = mode
+        if safe_alt_m is not None:
+            if not 2.0 <= float(safe_alt_m) <= MAX_ALT_M:
+                raise ValueError(f"The safe height must be 2-{MAX_ALT_M:g} m.")
+            self.safe_alt_m = float(safe_alt_m)
+        self.grow_to(x, y)
+        if mode == "3d" and self.hmap is None:
+            g = self.grid
+            self.hmap = HeightMap(g.x0, g.y0, g.nx, g.ny, g.res)
+            self._rings = ring_directions()
+        self.route_info, self._route_said, self.path_alt = None, None, []
+        self._need, self._climbed = None, False
         self.target = (float(x), float(y))
         self.phase, self.done = "explore", False
         self.path, self.goal = [], None
         self._next_plan = 0.0
 
     def _plan_to_target(self, x: float, y: float, t: float) -> None:
+        if self.goto_mode == "over":
+            self._plan_over_safe(x, y, t)
+            return
+        if self.goto_mode == "3d":
+            self._plan_3d(x, y, t)
+            return
         g = self.grid
         ti, tj = (int(v) for v in g.index(*self.target))
         if not (0 <= ti < g.nx and 0 <= tj < g.ny):
@@ -577,6 +648,110 @@ class Explorer:
         keep = straighten(cells, passable & ~near)
         self.goal = (ti, tj)
         self.path = [(x, y)] + [g.center(*c) for c in keep[1:-1]] + [self.target]
+
+    # ---- 🧗 go-to over things (flyover.py) ----
+    def _plan_over_safe(self, x: float, y: float, t: float) -> None:
+        """1a: climb where it is to the safe height, fly straight at it, come down at the spot. It trusts the safe
+        height completely, like a real RTL trusts RTL_ALT: the flat lidar still sees what's at THAT height."""
+        self.path = [(x, y), self.target]
+        self.path_alt = [self.safe_alt_m, self.safe_alt_m]
+        self.arrive_alt = FLY_ALT_M
+        if self.route_info is None:
+            d = math.dist((x, y), self.target)
+            r = route_energy(self.path, self.path_alt + [FLY_ALT_M], self.alt_cmd, self.energy)
+            r["length_m"] = round(d, 1)
+            self.route_info = {"mode": "over", "chosen": "over", "over": r, "around": None, "climbed": False}
+            self._event(t, "route", f"📍 Climbing to the safe height {self.safe_alt_m:g} m, straight across "
+                        f"{d:.0f} m, then down: about {r['energy_j'] / 1000:.1f} kJ.")
+
+    def _plan_3d(self, x: float, y: float, t: float) -> None:
+        """1b: the cheapest way in energy over the height map: around at flying height, or over (when it has seen
+        the top of what's in the way)."""
+        g, hm = self.grid, self.hmap
+        # what the flat map knows at flying height counts too (a wall seen only by the flat lidar: top unknown)
+        need = hm.need_alt(FLY_ALT_M, KEEP_OUT_M, unknown_top=g.occupied())
+        self._need = need  # fine map: also checked at the drone's own position every step
+        k = max(1, int(round(PLAN_RES_M / g.res)))
+        coarse = coarsen(need, k)
+        res = g.res * k
+
+        def cell(px, py):
+            i = min(max(int((px - g.x0) / res), 0), coarse.shape[0] - 1)
+            j = min(max(int((py - g.y0) / res), 0), coarse.shape[1] - 1)
+            return i, j
+
+        start, goal = cell(x, y), cell(*self.target)
+        if not np.isfinite(coarse[goal]):
+            self._unreachable(t, "that spot is on (or right next to) something whose top it can't see")
+            return
+        here = max(FLY_ALT_M, self.alt_cmd)
+
+        def route(found, climb):
+            if found is None:
+                return None
+            pts = [(g.x0 + (i + 0.5) * res, g.y0 + (j + 0.5) * res) for i, j in found[0]]
+            pts[0], pts[-1] = (x, y), self.target
+            needs = [float(coarse[c]) if np.isfinite(coarse[c]) else here for c in found[0]]  # start may sit in a margin
+            alts = altitude_profile(pts, needs, FLY_ALT_M) if climb else [FLY_ALT_M] * len(pts)
+            return pts, alts, route_energy(pts, alts, self.alt_cmd, self.energy)
+
+        over = route(plan_over(coarse, start, goal, res, self.energy, True, FLY_ALT_M), True)
+        around = route(plan_over(coarse, start, goal, res, self.energy, False, FLY_ALT_M), False)
+        if over is None and around is None:
+            self._unreachable(t, "every way there is blocked, and it can't see over what's in the way")
+            return
+        if over is not None and over[2]["top_m"] <= FLY_ALT_M + 0.3:
+            over = None  # the cheapest way doesn't climb at all: that IS the way around
+        prev = self.route_info["chosen"] if self.route_info else None
+        if over is None:
+            kind = "around"
+        elif around is None:
+            kind = "over"
+        else:  # both possible: keep the current choice unless the other is 15 % cheaper (no flip-flopping)
+            e_over, e_around = over[2]["energy_j"], around[2]["energy_j"]
+            if prev == "over":
+                kind = "around" if e_around < 0.85 * e_over else "over"
+            else:
+                kind = "over" if e_over < 0.85 * e_around else "around"
+        pts, alts, info = over if kind == "over" else around
+        keep = [0] + [k_ for k_ in range(1, len(pts) - 1)
+                      if abs(alts[k_] - alts[k_ - 1]) > 1e-6 or abs(alts[k_ + 1] - alts[k_]) > 1e-6
+                      or (k_ % 3 == 0)] + [len(pts) - 1]
+        self.path = [pts[k_] for k_ in keep]
+        self.path_alt = [alts[k_] for k_ in keep]
+        self.arrive_alt = alts[-1]
+        self.goal = None
+        self.route_info = {"mode": "3d", "chosen": kind, "route": info, "around": around[2] if around else None,
+                           "over": over[2] if over else None, "climbed": self._climbed}
+        coming_down = self._climbed and kind == "around"  # just coming down after a crossing
+        if kind != self._route_said and not coming_down:
+            self._route_said = kind
+            if kind == "over":
+                alt = (f" Around at {FLY_ALT_M:g} m: {around[2]['length_m']:.0f} m, {around[2]['energy_j'] / 1000:.1f} kJ."
+                       if around else " It can't find a way around.")
+                self._event(t, "route", f"📍 Going OVER: up to {info['top_m']:g} m, {info['length_m']:.0f} m, "
+                            f"about {info['energy_j'] / 1000:.1f} kJ.{alt}")
+            else:
+                why = (f" Over would be {over[2]['energy_j'] / 1000:.1f} kJ." if over else "")
+                self._event(t, "route", f"📍 Going around at {FLY_ALT_M:g} m: {info['length_m']:.0f} m, about "
+                            f"{info['energy_j'] / 1000:.1f} kJ.{why}")
+
+    def _alt_along(self, x: float, y: float) -> tuple[float, float]:
+        """(height to fly at now, height needed in the next few metres) from the path's heights."""
+        if not self.path or not self.path_alt:
+            return FLY_ALT_M, FLY_ALT_M
+        if self.goto_mode == "over":
+            near = math.dist((x, y), self.target) < 0.5
+            a = FLY_ALT_M if near else self.safe_alt_m
+            return a, a
+        k = min(range(len(self.path)), key=lambda i: math.dist(self.path[i], (x, y)))
+        ahead = [self.path_alt[i] for i in range(k, len(self.path)) if math.dist(self.path[i], (x, y)) <= LOOKAHEAD_M + 1.0]
+        here = self.path_alt[k]
+        if self._need is not None and self._climbed:  # up high: wherever it actually is, never below what that cell needs
+            i, j = (int(v) for v in self.grid.index(x, y))
+            if 0 <= i < self._need.shape[0] and 0 <= j < self._need.shape[1] and np.isfinite(self._need[i, j]):
+                here = max(here, float(self._need[i, j]))
+        return max([here, *ahead]), max(ahead or [here])
 
     def _unreachable(self, t: float, why: str) -> None:
         self.path, self.goal = [], None
@@ -713,7 +888,10 @@ class Explorer:
             return Setpoint(armed=True, alt_m=FLY_ALT_M, position_control=True, x_m=x, y_m=y)
         if self.phase == "done":
             self.path = []
-        if self.target is not None and self.phase == "explore" and math.dist(pos, self.target) < TARGET_REACHED_M:
+        z = float(est.pos_m[2])
+        flat = self.goto_mode == "flat" or self.target is None
+        if (self.target is not None and self.phase == "explore" and math.dist(pos, self.target) < TARGET_REACHED_M
+                and (flat or abs(z - self.arrive_alt) < 0.4)):
             self.phase, self.done = "arrived", True
             self._event(t, "arrived", "📍 Arrived!")
             self.path = []
@@ -728,7 +906,17 @@ class Explorer:
             carrot = self._carrot(x, y) if self.path else (x, y)
             self.v_cmd = self._dwa(pos, carrot) if self.local == "dwa" else self._pursuit(pos, carrot)
         v = self.v_cmd
-        return Setpoint(armed=True, alt_m=FLY_ALT_M, position_control=True, x_m=x + 0.1 * v[0], y_m=y + 0.1 * v[1],
+        alt = FLY_ALT_M
+        if not flat:
+            alt, need_ahead = self._alt_along(x, y)
+            if z < need_ahead - 0.4:  # climb first, THEN move: never drift into a wall while still low
+                v = np.zeros(2)
+        self.alt_cmd = alt
+        if z > FLY_ALT_M + 1.0:
+            self._climbed = True
+            if self.route_info is not None:
+                self.route_info["climbed"] = True
+        return Setpoint(armed=True, alt_m=alt, position_control=True, x_m=x + 0.1 * v[0], y_m=y + 0.1 * v[1],
                         vel_ff_m_s=(float(v[0]), float(v[1]), 0.0))
 
 
@@ -777,3 +965,33 @@ def explore_metrics(r, ex: Explorer) -> dict:
             "min_clearance_m": round(float(ex.min_clear_m), 2), "brakes": ex.brakes, "frontier_goals": len(ex.goals),
             "est_err_mean_m": round(float(err.mean()), 3), "est_err_max_m": round(float(err.max()), 3),
             "scan_matches": ex.matches, "map_cells": int(ex.grid.occupied().sum())}
+
+
+def run_goto(world_id: str, target: tuple[float, float], mode: str = "3d", safe_alt_m: float = 8.0, seed: int = 0,
+             max_s: float = 120.0, config=None):
+    """📍 Headless go-to in an exploration world (from its start, flying, nothing mapped yet). Returns (RunResult, Explorer)."""
+    from backend.sim.config import get_preset
+    from backend.sim.runner import run_headless
+    from backend.sim.sensors import SensorConfig
+
+    cfg = config or get_preset("basic")
+    w = WORLDS[world_id]
+    ex = Explorer(w, "dwa", "gps", False, seed)
+    ex.set_target(*target, mode=mode, safe_alt_m=safe_alt_m)
+    init = State.hovering(cfg, FLY_ALT_M)
+    init.pos_m[:2] = w.start
+    stop_at: list[float] = []
+
+    def stop() -> bool:
+        if ex.done and not stop_at:
+            stop_at.append(ex.t + 1.0)
+        return bool(stop_at) and ex.t >= stop_at[0]
+
+    def extra(sim) -> dict[str, float]:
+        return {"alt_cmd_m": ex.alt_cmd, "clear_m": min(ex.clear_now_m, RANGE_M)}
+
+    r = run_headless(cfg, ex, max_s, seed=seed, initial_state=init, run_type="goto",
+                     sensors=SensorConfig(enabled=True, estimator="ekf"), before_step=ex.before_step,
+                     extra_channels=extra, stop_when=stop)
+    r.events = sorted(r.events + ex.events, key=lambda e: e["t_s"])
+    return r, ex

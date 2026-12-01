@@ -661,3 +661,9 @@ Reviewed the app as a beginner would (a full Fly-view session over the WebSocket
   fix_first; cache versioned. sitl/hardware_check.py: clean 0 % / 0.01°, SIM_MAG_MOT -> 134 % bad, gains x3.5 ->
   0.49° at 23 Hz bad. Found: 4.7 ATT always 10 Hz (fast = ANG with LOG_BITMASK bit 0); first wobble metric couldn't
   separate (0.22 vs 0.61); SITL battery doesn't sag.
+
+## 🧗 Click-to-go over obstacles (2026-12-01, user-approved: "go ahead with both, 1a and b"; self-learning skipped for now)
+- flyover.py + Explorer modes flat/over/3d + live WS + Engineer mode picker + 3D path/lidar cloud in ExploreView + lesson 31 + test_flyover.py (10).
+- Measured: building -> 8 m outside: over at 4.8 m, arrived 24 s; door case stays around; forest past fence: over 1.7 kJ vs around 2.3 kJ.
+- Found: flat map marked walls free when scanned from above; 2D crash check; margin cells treated as unknown-top walls (sealed every crossing); over/around flip-flop (hysteresis 15 %).
+- Not checked in a browser: the click itself (headless synthetic click didn't reach R3F); covered by the live pytest.
