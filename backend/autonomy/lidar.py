@@ -176,6 +176,7 @@ class Perception:
         self._next_t = 0.0
         self._rng = np.random.default_rng([seed, 4242])
         self.scans = 0
+        self.conditions = None  # 🌦 fog shortens the range; rain drops beams and adds false close hits
 
     def update(self, t: float, truth: State, estimate: State, boxes: list[Box]) -> int:
         """Scan if it's time. Returns the number of newly seen cells (0 if no scan)."""
@@ -185,6 +186,9 @@ class Perception:
         tx, ty, tz = (float(v) for v in truth.pos_m)
         ranges = scan(boxes, tx, ty, tz)
         noisy = np.where(ranges < RANGE_M, np.clip(ranges + self._rng.normal(0, NOISE_STD_M, BEAMS), 0.0, RANGE_M), ranges)
+        if self.conditions is not None and not self.conditions.clear:
+            from backend.vision.conditions import lidar as weather_lidar
+            noisy = weather_lidar(noisy, RANGE_M, self.conditions, self._rng)
         self.last = LidarScan((tx, ty, tz), noisy, t)
         self.scans += 1
         ex, ey = float(estimate.pos_m[0]), float(estimate.pos_m[1])

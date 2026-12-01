@@ -31,6 +31,7 @@ import numpy as np
 from backend.sim.frames import quat_to_rotation_matrix
 from backend.sim.runner import PHYSICS_DT_S
 
+from . import conditions as cond
 from .render import Camera, fractal, ground_albedo, render
 
 FLOW_CAMERA = Camera(64, 64, 42.0)  # a PMW3901 has 35 x 35 pixels and a 42° view; 64 suits the FFT
@@ -44,7 +45,8 @@ MAX_SHIFT_PX = 20.0  # a bigger jump is too far to trust (the overlap gets small
 MAX_ZOOM = 0.12  # height changed more than 12 % between two pictures (a fast climb near the ground): don't trust it
 REKEY_SHIFT_PX = 8.0  # keyframe mode: take a new keyframe when the picture has slid this far (quality falls with the slide: ~100 at 1 px, ~20 at 10 px)...
 REKEY_YAW_RAD = math.radians(4.0)  # ...or turned this much (phase correlation only measures sliding, not turning)
-FLOW_PIXEL_SIGMA = 0.2  # what we tell the EKF about matching noise, in pixels
+FLOW_PIXEL_SIGMA = 0.2  # what we tell the EKF about matching noise, in pixels (for a sharp match)
+QUALITY_REF = 60.0  # a match this sharp (or sharper) gets the noise above; weaker ones are trusted less (σ x 60 / q)
 VO_PIXEL_SIGMA = 0.3
 WATER_DRIFT_M_S = (0.45, 0.15)  # ripples blown by the wind: the water's surface pattern moves
 METHODS = {"flow": "Optical flow (velocity, like ArduPilot)", "keyframe": "Keyframe VO (position)",
@@ -264,6 +266,8 @@ class FlowNav:
         self.boxes_fn = boxes_fn  # (x, y, r) -> boxes the camera could see (houses, trees); None = open ground
         self.every = max(1, int(round(1.0 / (RATE_HZ * PHYSICS_DT_S))))
         self.rng = np.random.default_rng([seed, 77])
+        self.conditions = None  # 🌦 vision/conditions.Conditions (None or clear = daylight, as before)
+        self.gain = 1.0  # the camera's auto-exposure gain (it climbs at night)
         self.ref: Frame | None = None
         self.ref_source = "rangefinder"
         self.last_img: np.ndarray | None = None
@@ -291,11 +295,19 @@ class FlowNav:
             return None
         R = camera_rotation(truth.quat)
         boxes = self.boxes_fn(float(pos[0]), float(pos[1]), max(4.0, pos[2] * 0.6 + 3.0)) if self.boxes_fn else []
-        shot = render(FLOW_CAMERA, pos, R, boxes, rng=self.rng, ground_fn=surface_fn(self.surface, truth.time_s))
+        c = self.conditions
+        weather = c is not None and not c.clear
+        shot = render(FLOW_CAMERA, pos, R, boxes, rng=None if weather else self.rng,
+                      ground_fn=surface_fn(self.surface, truth.time_s))
         grey = shot["rgb"] @ np.array([0.299, 0.587, 0.114])
+        if weather:  # 🌦 night / fog / rain: darker, washed out, streaked, then the camera's gain and its noise
+            grey, self.gain = cond.camera(grey, shot["depth_m"], c, self.rng)
+        else:
+            self.gain = 1.0
         h, w = FLOW_CAMERA.height // 2, FLOW_CAMERA.width // 2
         d = float(np.mean(shot["depth_m"][h - 1:h + 1, w - 1:w + 1]))
-        rng_m = d + RANGEFINDER_NOISE_M * float(self.rng.standard_normal()) if d <= RANGEFINDER_MAX_M else None
+        reach = cond.lidar_reach_m(RANGEFINDER_MAX_M, c) if weather else RANGEFINDER_MAX_M  # fog shortens it too
+        rng_m = d + RANGEFINDER_NOISE_M * float(self.rng.standard_normal()) if d <= reach else None
         return grey, rng_m
 
     # -- the estimator side: turn the pictures into a measurement for the EKF --
@@ -334,19 +346,23 @@ class FlowNav:
         if not good:
             self.n_low_quality += 1
         f = FLOW_CAMERA.focal_px
+        # How much to trust this measurement: a weaker match (dusk, rain, plain ground) is a noisier one. Telling the
+        # EKF the daylight noise for a dusk picture made it over-correct the tilt, and it ran away (like EKF3's
+        # EK3_FLOW_M_NSE grows with lower flow quality).
+        trust = max(1.0, QUALITY_REF / max(q, 1e-6))
         fused = False
         if self.method == "flow":
             if good:
                 dt = cur.t_s - self.ref.t_s
                 v = displacement(self.ref, cur, du, dv, f) / dt
                 self.measured_vel = v
-                r = (FLOW_PIXEL_SIGMA * rng_m / f / dt) ** 2 + 0.05**2
+                r = (FLOW_PIXEL_SIGMA * trust * rng_m / f / dt) ** 2 + 0.05**2
                 fused = ekf.fuse_velocity_xy("flow", v, r)
             self.ref, self.ref_source = cur, self.height_source  # always compare with the previous picture
         else:  # keyframe
             if good:
                 d = displacement(self.ref, cur, du, dv, f)
-                r = (VO_PIXEL_SIGMA * rng_m / f) ** 2 + 0.02**2
+                r = (VO_PIXEL_SIGMA * trust * rng_m / f) ** 2 + 0.02**2
                 fused = ekf.fuse_position_xy("vo", self.ref.pos_est[:2] + d, r, attitude_jacobian(R_est, rng_m))
             yaw_turn = math.acos(max(-1.0, min(1.0, float(self.ref.R_est[:, 0] @ R_est[:, 0]))))
             if not good or math.hypot(du, dv) > REKEY_SHIFT_PX or yaw_turn > REKEY_YAW_RAD:

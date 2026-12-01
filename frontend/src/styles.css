@@ -560,3 +560,8 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .film canvas { display: block; border-radius: 4px; }
 .film .row { gap: 6px; margin-top: 4px; align-items: center; }
 .film input[type=range] { flex: 1; max-width: 300px; }
+.weather-picker { position: relative; }
+.weather-pop { position: absolute; top: 34px; right: 0; z-index: 30; background: #0f1420f2; border: 1px solid #3a4a66; border-radius: 10px;
+  padding: 10px; display: flex; flex-direction: column; gap: 6px; width: 340px; }
+.weather-pop .row { gap: 4px; flex-wrap: wrap; align-items: center; }
+.weather-pop .on { background: #06d6a0; color: #0f1420; }

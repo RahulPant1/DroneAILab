@@ -63,6 +63,7 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "lidar": ("lidar on or off (on)", False),
     "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
     "delivery": ("delivery game: do = start / accept / decline / go (fly to where the parcel is or goes)", False),
+    "weather": ("night / dusk / day, fog, rain, the drone's light: set = day|dusk|night|fog|rain|storm|clear|light_on|light_off", False),
     "show": ("drone light show: on = start one (hearts, stars, a smiley), off = stop it", False),
     "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
     "sensors": ("realistic noisy sensors on or off (on)", False),
@@ -76,6 +77,17 @@ NUMBER_WORDS = {"zero": 0, "one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "fou
                 "three hundred and sixty": 360}
 
 
+# what each weather word does: (short reply, description, changes)
+WEATHER_SETS = {
+    "day": ("Daytime!", "make it daytime", {"light": "day"}), "dusk": ("Sunset!", "make it dusk", {"light": "dusk"}),
+    "night": ("Night time!", "make it night", {"light": "night"}),
+    "fog": ("Foggy!", "add fog (60 m visibility)", {"fog_m": 60.0}),
+    "rain": ("Rain!", "make it rain", {"rain": "light"}),
+    "storm": ("Storm!", "heavy rain and fog", {"rain": "heavy", "fog_m": 60.0}),
+    "clear": ("Clear skies!", "clear weather: no fog, no rain", {"rain": "none", "fog_m": None}),
+    "light_on": ("Light on!", "the drone's downward light on", {"led": True}),
+    "light_off": ("Light off!", "the drone's light off", {"led": False}),
+}
 SPEED_LEVELS = ("cine", "normal", "fast", "sport")  # matches CRUISE_SPEEDS_M_S (and the UI's 🐢 🚶 🚀 ⚡)
 
 
@@ -170,6 +182,15 @@ QUICK = [
     (re.compile(r"^(?:lidar|laser) (on|off)$|^turn (on|off) (?:the )?(?:lidar|laser)$"),
      lambda m: {"action": "lidar", "on": (m.group(1) or m.group(2)) == "on"}),
     (re.compile(r"^(?:no wind|calm|wind off|stop the wind|turn off (?:the )?wind)$"), lambda m: {"action": "wind", "speed_m_s": 0.0}),
+    # 🌦 weather
+    (re.compile(r"^(?:make it |it s |turn it |switch to )?(night|dusk|evening|sunset|day|daytime|morning)(?: time)?$"),
+     lambda m: {"action": "weather", "set": {"evening": "dusk", "sunset": "dusk", "daytime": "day", "morning": "day"}.get(m.group(1), m.group(1))}),
+    (re.compile(r"^(?:make it |add |some )?(?:fog|foggy|mist|misty)$"), lambda m: {"action": "weather", "set": "fog"}),
+    (re.compile(r"^(?:make it |let it )?(?:rain|raining|rainy)$"), lambda m: {"action": "weather", "set": "rain"}),
+    (re.compile(r"^(?:a )?(?:storm|thunderstorm|heavy rain)$"), lambda m: {"action": "weather", "set": "storm"}),
+    (re.compile(r"^(?:clear|good|nice|sunny) (?:weather|sky|skies)$|^(?:stop the rain|no rain|no fog)$"), lambda m: {"action": "weather", "set": "clear"}),
+    (re.compile(r"^(?:turn |switch )?(?:the )?(?:light|lights|lamp|torch)s? (on|off)$|^(?:turn|switch) (on|off) (?:the )?(?:light|lights|lamp|torch)$"),
+     lambda m: {"action": "weather", "set": "light_" + (m.group(1) or m.group(2))}),
     # ✨ light show
     (re.compile(r"^(?:start |do |play |put on |show me )?(?:a |the |1 )?(?:light|drone|lights) show$"),
      lambda m: {"action": "show", "on": True}),
@@ -429,6 +450,10 @@ def check(action: dict, ctx: dict) -> dict:
         a["on"] = bool(action.get("on", True))
     elif name == "show":
         a["on"] = bool(action.get("on", True))
+    elif name == "weather":
+        if action.get("set") not in WEATHER_SETS:
+            raise VoiceError("Say night, dusk, day, fog, rain, storm, clear weather, or light on / off.")
+        a["set"] = action["set"]
     elif name == "delivery":
         do = action.get("do")
         if do not in ("start", "accept", "decline", "go"):
@@ -500,6 +525,8 @@ def describe(a: dict) -> str:
         return f"fly to {LANDMARK_BY_ID[a['place']].name} by itself"
     if n == "show":
         return "a light show: heart, star, smiley" if a["on"] else "stop the light show"
+    if n == "weather":
+        return WEATHER_SETS[a["set"]][1]
     if n == "delivery":
         return {"start": "start the delivery game", "accept": "accept the job", "decline": "decline the job",
                 "go": "fly to the parcel's pad by itself"}[a["do"]]
@@ -513,6 +540,10 @@ def to_messages(a: dict, session) -> list[dict]:
         return [{"cmd": n}]
     if n == "takeoff":
         return [{"cmd": "takeoff", "alt_m": a["height_m"]}]
+    if n == "weather":
+        w = dict(session.conditions.to_dict()) if session is not None else {}
+        w.update(WEATHER_SETS[a["set"]][2])
+        return [{"cmd": "weather", **w}]
     if n == "show":
         if not a["on"]:
             return [{"cmd": "show", "action": "stop"}]
@@ -601,6 +632,8 @@ def short_word(a: dict) -> str:
         return "On my way!"
     if n == "show":
         return "Showtime!" if a["on"] else "Show over!"
+    if n == "weather":
+        return WEATHER_SETS[a["set"]][0]
     if n == "delivery":
         return {"start": "Deliveries!", "accept": "Job accepted!", "decline": "Next job!", "go": "On my way!"}[a["do"]]
     if n == "formation":

@@ -713,3 +713,9 @@ Reviewed the app as a beginner would (a full Fly-view session over the WebSocket
 - Measured: a 6 s 1280×720 clip -> MP4 + HUD + SRT + thumb in 1.4 s; a 10 s open-world flight = 1.7 MB WebM upload.
 - What went wrong first: recording the WebGL canvas directly gave EMPTY videos in the open world (fine in the plain field) -> record a 2D copy at ≤ 1280 px (preserveDrawingBuffer); long info messages ran off the HUD -> events wrap, first sentence only, only "exciting" messages; the title repeated the scene name.
 - Not checked: in a real (GPU) browser; the headless checks ran on SwiftShader.
+
+## 🌦 Night, fog and rain (2026-12-01, user-asked: "do night, fog and rain")
+- vision/conditions.py + hooks in the flow / place / landing cameras and both lidars + live `weather` + Weather.tsx (rain, drone light, picker) + World dusk/night/fog + lighthouse beam + Lab 19 + voice + lesson 39 + test_weather.py (6).
+- Measured (Lab 19, no GPS, 40 s): day 0.12 m, dusk 0.10 m, night 41 m (gain x64, 1 % used), night + light 3 m 0.10 m, 10 m 31 m; thick fog at 8 m 1.1 m; heavy rain 2.6 m. Lidar: thick fog reach 4 m, 72 % lost; heavy rain 12 % lost, 5 % false. Exploring in heavy rain + fog: 99 % mapped but 241 brakes (vs 12).
+- What went wrong first: dusk ran away although matches were good (EKF told daylight noise) -> flow noise scaled by quality; the weather picker sent every setting from the last render, so quick clicks undid each other -> send only the change, the server merges.
+- FOUND A REGRESSION from the delivery commit (cb5e450): OpenWorld's DeliveryLayer read pads.current.children every frame, but the pads group only exists during deliveries -> an error every frame froze the 3D view in the open world (also why "recording the WebGL canvas gave empty videos" there). Fixed (guard).

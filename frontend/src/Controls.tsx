@@ -1,6 +1,7 @@
 // Flight buttons, keyboard nudges, a "fly to" box, and the mission bar (course + autopilot).
 
 import SpeedPicker, { SPEEDS, setSpeed, stepSpeed } from './Speed';
+import { WeatherPicker } from './Weather';
 import { useEffect, useRef, useState } from 'react';
 import FieldMap from './FieldMap';
 import MissionPlanner from './MissionPlanner';
@@ -137,6 +138,7 @@ export default function Controls({ follow, setFollow, onLearn, onOpenLog }: { fo
         <button disabled={offline || !(flying || s?.mode === 'land')} onClick={() => sim.send('land')}>🛬 Land</button>
         <span className="spacer" />
         <label className="inline">🐇 <SpeedPicker current={s?.cruise_m_s} compact disabled={offline} /></label>
+        <WeatherPicker />
         <label className="inline" title="Run the simulation faster than real time (handy for long surveys)">
           ⏩
           <select value={s?.time_scale ?? 1} disabled={offline} onChange={(e) => sim.send('speed', { factor: Number(e.target.value) })}>

@@ -148,6 +148,7 @@ class PrecisionLander:
         self._t_last: float | None = None
         self.keyframes: list[dict] = []  # a few pictures on the way down (for the Lab), each with what was detected
         self._keyframe_alts = [8.0, 4.0, 2.2]
+        self.conditions = None  # 🌦 vision/conditions.Conditions
         self.film: list[dict] = []  # 🎞 a picture every FILM_EVERY_S (for a video of the landing)
         self._next_film_s = 0.0
 
@@ -162,7 +163,12 @@ class PrecisionLander:
             self.alt_sp = h
         if t >= self._next_frame_s:  # GPS mode records the pictures too, but doesn't use them
             self._next_frame_s = t + 1.0 / CAMERA_HZ
-            self.image = render(truth, self.pads, self.rng)
+            c = self.conditions
+            if c is not None and not c.clear:  # 🌦 the camera in the dark / fog / rain
+                from backend.vision.conditions import camera as weather_camera
+                self.image, _ = weather_camera(render(truth, self.pads, None), max(float(truth.pos_m[2]), 0.1), c, self.rng)
+            else:
+                self.image = render(truth, self.pads, self.rng)
             self.detection = detect(self.image) if h > 0.8 else None
             if self._keyframe_alts and (h < self._keyframe_alts[0] or (not self.keyframes and self.detection)):
                 while self._keyframe_alts and h < self._keyframe_alts[0]:

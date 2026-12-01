@@ -268,12 +268,13 @@ function Pillar({ x, y, z0, h, r0, r1 = r0, color, seg = 16, emissive }: { x: nu
   );
 }
 
-function Spinner({ position, axis, speed, children }: { position: [number, number, number]; axis: 'x' | 'y'; speed: number; children: React.ReactNode }) {
+function Spinner({ position, axis, speed, children }: { position: [number, number, number]; axis: 'x' | 'y' | 'z'; speed: number; children: React.ReactNode }) {
   const g = useRef<THREE.Group>(null!);
   useFrame(() => {
     const t = (sim.latest?.t_s ?? 0) * speed; // turns with sim time (so a paused sim stands still)
     if (axis === 'x') g.current.rotation.x = t;
-    else g.current.rotation.y = t;
+    else if (axis === 'y') g.current.rotation.y = t;
+    else g.current.rotation.z = t;
   });
   return <group ref={g} position={position}>{children}</group>;
 }
@@ -341,8 +342,18 @@ function Mast({ x_m: x, y_m: y, height_m }: Landmark) {
 }
 
 function Lighthouse({ x_m: x, y_m: y }: Landmark) {
+  const { weather, showOn } = useSimUi();
+  const dark = showOn || weather.light !== 'day' || !!weather.fog_m;
   return (
     <group>
+      {dark && ( // 🌦 at dusk, at night and in fog the lighthouse's beam sweeps round
+        <Spinner position={[x, y, 18.2]} axis="z" speed={1.2}>
+          <mesh position={[30, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <coneGeometry args={[6, 60, 24, 1, true]} />
+            <meshBasicMaterial color="#fff2b0" transparent opacity={0.16} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} fog={false} />
+          </mesh>
+        </Spinner>
+      )}
       {[0, 1, 2, 3].map((k) => (
         <Pillar key={k} x={x} y={y} z0={k * 4.25} h={4.25} r0={1.9 - k * 0.2} r1={1.7 - k * 0.2} color={k % 2 ? '#f6f6f6' : '#c1121f'} />
       ))}
@@ -607,6 +618,7 @@ function DeliveryLayer() {
     parcel.current.visible = carrying;
     if (carrying && st) parcel.current.position.set(st.pos_m[0], st.pos_m[1], st.pos_m[2] - 0.35);
     const tid = st?.delivery?.target?.id;
+    if (!pads.current) return; // no deliveries: the pads aren't drawn (this used to throw every frame and freeze the view)
     pads.current.children.forEach((c) => {
       const on = c.userData.id === tid;
       ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(on ? '#ffd166' : c.userData.kind === 'depot' ? '#06d6a0' : '#4cc9f0');

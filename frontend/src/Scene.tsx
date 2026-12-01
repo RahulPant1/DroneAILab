@@ -18,6 +18,7 @@ import LoopView from './LoopView';
 import { sceneCanvas } from './recorder';
 import { RecordButton } from './Recordings';
 import ShowView from './ShowView';
+import { DroneLight, Rain } from './Weather';
 import RaceView, { raceBounds } from './RaceView';
 import { sim, useSimUi, type Vec3 } from './sim';
 
@@ -533,6 +534,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
       <ambientLight intensity={real ? 0.35 : 0.7} />
       {!real && <directionalLight position={[5, 10, 4]} intensity={1.2} />}
       <World />
+      <Rain />
       {!real && !terrain && (
         <Grid
           args={[60, 60]}
@@ -563,6 +565,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
         <ExploreView />
         <LoopView />
         <ShowView />
+        <DroneLight />
         {onGroundClick && <GroundClick onClick={onGroundClick} />}
       </group>
       <OrbitControls makeDefault target={[0, 0.5, 0]} maxPolarAngle={Math.PI / 2 - 0.02} />

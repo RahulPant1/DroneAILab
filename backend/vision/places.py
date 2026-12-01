@@ -189,6 +189,7 @@ class LoopCloser:
     seed: int = 0
     boxes_fn: object = None
     enabled: bool = True
+    conditions: object = None  # 🌦 vision/conditions.Conditions
     places: list[Place] = field(default_factory=list)
     closures: list[Closure] = field(default_factory=list)
     loops: list[tuple[int, int, np.ndarray]] = field(default_factory=list)
@@ -210,8 +211,14 @@ class LoopCloser:
         pos = np.asarray(truth.pos_m, float)
         R = camera_rotation(truth.quat)
         boxes = self.boxes_fn(float(pos[0]), float(pos[1]), pos[2] * 1.2 + 4.0) if self.boxes_fn else []
-        shot = render(PLACE_CAMERA, pos, R, boxes, rng=self.rng, ground_fn=surface_fn(self.surface, truth.time_s))
+        c = self.conditions
+        weather = c is not None and not c.clear
+        shot = render(PLACE_CAMERA, pos, R, boxes, rng=None if weather else self.rng,
+                      ground_fn=surface_fn(self.surface, truth.time_s))
         grey = shot["rgb"] @ np.array([0.299, 0.587, 0.114])
+        if weather:
+            from .conditions import camera as weather_camera
+            grey, _ = weather_camera(grey, shot["depth_m"], c, self.rng)
         c = PLACE_CAMERA.width // 2
         d = float(np.mean(shot["depth_m"][c - 1:c + 1, c - 1:c + 1]))
         return grey, (d + RANGEFINDER_NOISE_M * float(self.rng.standard_normal()) if d <= RANGEFINDER_MAX_M else None)

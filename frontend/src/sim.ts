@@ -55,6 +55,7 @@ export interface SimState {
   travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
   delivery: DeliveryStatus | null; // 📦 delivery missions (null = off)
   show: ShowStatus | null; // ✨ a drone light show (null = none)
+  weather: Weather; // 🌦 night / fog / rain (what the sensors get, and what you see)
   coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
@@ -403,10 +404,15 @@ export interface FlowStatus {
   shift_px: [number, number];
   vel_m_s: [number, number]; // optical flow: the measured velocity (east, north)
   used_pct: number;
+  gain?: number; // the camera's auto-exposure gain (it climbs at night, and the noise with it)
   image: string | null; // 64 × 64 grey bytes, about 5 times a second (null = keep the last one)
   w?: number;
   h?: number;
 }
+
+/** 🌦 Conditions (backend/vision/conditions.py). */
+export interface Weather { light: 'day' | 'dusk' | 'night'; fog_m: number | null; rain: 'none' | 'light' | 'heavy'; led: boolean }
+export const CLEAR_WEATHER: Weather = { light: 'day', fog_m: null, rain: 'none', led: false };
 
 /** ✨ A drone light show (backend/swarm/show.py). */
 export interface ShowStatus {
@@ -539,6 +545,7 @@ class SimConnection {
   coinsGot: Set<string> = new Set();
   delivery: DeliveryInfo | null = null; // 📦 pads and no-fly zones (sent once)
   showOn = false; // ✨ a light show is on: the world turns to night
+  weather: Weather = CLEAR_WEATHER; // 🌦 (UI-level copy: the 3D world re-renders only when it changes)
   showPaths: number[][] = []; // the current move's plan lines (kept between the frames that carry them)
   showViewPending = false; // set when a show starts: the camera moves to the spectators' spot // 🪙 collected coins (ids), kept between the frames that carry the list
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
@@ -575,6 +582,10 @@ class SimConnection {
         this.latest = msg as SimState;
         if (msg.coins?.got) this.coinsGot = new Set(msg.coins.got as string[]);
         if (msg.show?.paths) this.showPaths = msg.show.paths;
+        if (msg.weather && JSON.stringify(msg.weather) !== JSON.stringify(this.weather)) {
+          this.weather = msg.weather as Weather;
+          this.bump();
+        }
         if (!!msg.show !== this.showOn) {
           this.showOn = !!msg.show;
           if (this.showOn) this.showViewPending = true;

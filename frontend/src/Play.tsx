@@ -9,6 +9,7 @@ import NavHud from './NavHud';
 import Recordings from './Recordings';
 import ShowPanel from './ShowPanel';
 import SpeedPicker from './Speed';
+import { WeatherPicker } from './Weather';
 import { RaceHud } from './RaceView';
 import Scene from './Scene';
 import { sim, useSimUi, useThrottledState } from './sim';
@@ -108,6 +109,7 @@ export default function Play({ armLength }: { armLength: number }) {
           )}
           <span className="spacer" />
           <SpeedPicker current={s?.cruise_m_s} disabled={v.offline} />
+          <WeatherPicker compact />
           <span className="play-small play-lights" title="Like real aircraft: a red light on the left side, green on the right">
             <b style={{ color: '#ef476f' }}>● left</b> <b style={{ color: '#06d6a0' }}>● right</b>
           </span>

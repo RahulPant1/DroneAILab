@@ -41,6 +41,7 @@ from .explore import FLY_ALT_M as EXPLORE_ALT_M
 from .explore import LOCAL_PLANNERS, LOCALISATION, WORLDS as EXPLORE_WORLDS
 from .explore import Explorer, World
 from backend.swarm import show as lightshow
+from backend.vision import conditions as weathermod
 from backend.vision import flow as flowcam
 from backend.vision import places as placemem
 
@@ -99,6 +100,7 @@ class MissionSim(RealtimeSim):
         self._explore_events_seen = 0
         self.terrain: Terrain | None = None  # 🏔 real/hilly ground instead of the flat plane (None = flat)
         self._terrain_version = 0
+        self.conditions = weathermod.CLEAR  # 🌦 night / fog / rain, for every sensor (vision/conditions.py); kept across resets
         self.flow_method = "off"  # 👁 camera navigation (vision/flow.py): off | flow | keyframe; kept across resets
         self.flow_nav: flowcam.FlowNav | None = None
         self.loop_on = True  # 🔁 recognise places (loop closure) while camera navigation is on; kept across resets
@@ -459,7 +461,8 @@ class MissionSim(RealtimeSim):
         out = {"method": self.flow_method, "ok": f.healthy(self.state.time_s, 0.5), "quality": round(f.quality, 1),
                "quality_min": flowcam.QUALITY_MIN, "range_m": None if f.range_m is None else round(f.range_m, 2),
                "height_source": f.height_source, "shift_px": [round(v, 2) for v in f.shift_px],
-               "vel_m_s": [round(float(v), 2) for v in f.measured_vel], "used_pct": f.stats()["used_pct"], "image": None}
+               "vel_m_s": [round(float(v), 2) for v in f.measured_vel], "used_pct": f.stats()["used_pct"], "image": None,
+               "gain": round(f.gain, 1)}
         if f.last_img is not None and self.state.time_s - self._flow_sent_s >= CAMERA_SEND_EVERY_S:
             self._flow_sent_s = self.state.time_s
             out["image"] = base64.b64encode((np.clip(f.last_img, 0, 1) * 255).astype(np.uint8).tobytes()).decode("ascii")
@@ -567,6 +570,37 @@ class MissionSim(RealtimeSim):
             self.pilot.message = msg
             self.notices.append(msg)
         return sp
+
+    # ---- 🌦 night, fog and rain (vision/conditions.py) ----
+
+    def set_weather(self, light="day", fog_m=None, rain="none", led=False) -> str:
+        try:
+            c = weathermod.Conditions(str(light), None if fog_m in (None, "", 0) else float(fog_m), str(rain), bool(led))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(str(exc)) from None
+        self.conditions = c
+        self._apply_conditions()
+        if c.clear:
+            return "☀️ A clear day: every sensor works as normal."
+        bits = []
+        if c.light != "day":
+            bits.append(f"{'🌇 dusk' if c.light == 'dusk' else '🌙 night'}: cameras turn their gain up, and the noise with it"
+                        + (" (the 💡 light helps, low down)" if c.led else ""))
+        elif c.led:
+            bits.append("💡 the downward light is on")
+        if c.fog_m:
+            bits.append(f"🌫 fog, {c.fog_m:g} m visibility: texture washes out with height, the lidar reaches only "
+                        f"{weathermod.lidar_reach_m(8.0, c):.0f} m")
+        if c.rain != "none":
+            bits.append(f"🌧 {c.rain} rain: streaks in the camera, lidar beams lost or hitting drops")
+        return "🌦 " + "; ".join(bits) + "."
+
+    def _apply_conditions(self) -> None:
+        """Every sensor that's running gets the conditions (cheap: called a few times a second)."""
+        for obj in (self.flow_nav, self.loop_closer, self.lidar_view, self.explorer, self.prec_lander,
+                    getattr(self.follower, "lander", None)):
+            if obj is not None:
+                obj.conditions = self.conditions
 
     # ---- ✨ light show (swarm/show.py) ----
 
@@ -1138,8 +1172,10 @@ class MissionSim(RealtimeSim):
     def _leader_setpoint(self, dt_s: float) -> Setpoint:
         s = self.state
         self.check_battery()
+        if self._dl_step % 50 == 0 and not self.conditions.clear:
+            self._apply_conditions()
+        self._dl_step += 1
         if self.delivery is not None:
-            self._dl_step += 1
             if self._dl_step % 10 == 0:  # 50 Hz
                 self._update_delivery(s, dt_s * 10)
         if self.lidar_view is not None and not isinstance(self.follower, SenseFollower):
@@ -1267,6 +1303,10 @@ class MissionSim(RealtimeSim):
                 text += (" 🗺 Note: lidar scan matching (SLAM) needs the Kalman filter, so it is paused: without GPS the "
                          "position will now drift. Pick Kalman (EKF) again to bring it back.")
             return text
+        if cmd == "weather":  # only what's given changes (two quick clicks mustn't undo each other)
+            w = self.conditions.to_dict()
+            w.update({k: v for k, v in args.items() if k in w})
+            return self.set_weather(w["light"], w["fog_m"], w["rain"], w["led"])
         if cmd == "show":
             return self.start_show(str(args.get("action", "start")), args.get("n", 20), str(args.get("method", "hungarian")),
                                    args.get("program"))
@@ -1322,6 +1362,7 @@ class MissionSim(RealtimeSim):
         snap["loop"] = self._loop_snapshot()
         b = self.sim.battery
         snap["show"] = self._show_snapshot()
+        snap["weather"] = self.conditions.to_dict()
         snap["delivery"] = self.delivery.snapshot(100.0 * b.soc if b else None) if self.delivery else None
         snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
         if self.openworld:

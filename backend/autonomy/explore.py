@@ -465,6 +465,10 @@ class Explorer:
         ranges = cast(boxes, tx, ty, float(truth.pos_m[2]), RANGE_M, BODY_ANGLES + yaw_true)
         hit = ranges < RANGE_M
         ranges = np.where(hit, np.clip(ranges + self.rng.normal(0, LIDAR_NOISE_M, BEAMS), 0.0, RANGE_M), ranges)
+        c = getattr(self, "conditions", None)
+        if c is not None and not c.clear:  # 🌦 fog / rain on the lidar
+            from backend.vision.conditions import lidar as weather_lidar
+            ranges = weather_lidar(ranges, RANGE_M, c, self.rng)
         self.last_scan = ((tx, ty, float(truth.pos_m[2])), ranges, yaw_true)  # for drawing the beams
         est = sim.estimate
         if self.loc == "slam" and getattr(sim.estimator, "kind", None) == "ekf":  # scan fixes need the EKF

@@ -75,7 +75,7 @@ export default function FlowView() {
         </div>
       )}
       <div className="small muted">
-        quality {f.quality.toFixed(0)} (needs {f.quality_min}) · height {f.range_m?.toFixed(1) ?? '–'} m ({f.height_source === 'baro' ? 'barometer: too high for the rangefinder' : 'rangefinder'})
+        quality {f.quality.toFixed(0)} (needs {f.quality_min}){f.gain && f.gain > 1.5 ? ` · gain ×${f.gain.toFixed(0)} (dark: noisy)` : ''} · height {f.range_m?.toFixed(1) ?? '–'} m ({f.height_source === 'baro' ? 'barometer: too high for the rangefinder' : 'rangefinder'})
       </div>
     </div>
   );
