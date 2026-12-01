@@ -10,7 +10,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { sim, type Landmark, type OpenWorldInfo, type OwChunk } from './sim';
+import { sim, useSimUi, type Landmark, type OpenWorldInfo, type OwChunk } from './sim';
 
 /** 🎯 The quest's current target (set by NavHud), for the beam. */
 export const navTarget: { current: { x: number; y: number } | null } = { current: null };
@@ -435,7 +435,7 @@ const MODELS: Record<string, (l: Landmark) => React.ReactElement> = {
 };
 
 /** A label that keeps the same size on screen and shows through fog and walls: a game-style waypoint marker. */
-function Beacon({ text, position }: { text: string; position: [number, number, number] }) {
+function Beacon({ text, position, fade = false }: { text: string; position: [number, number, number]; fade?: boolean }) {
   const texture = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 512;
@@ -458,7 +458,7 @@ function Beacon({ text, position }: { text: string; position: [number, number, n
   useEffect(() => () => texture.dispose(), [texture]);
   return (
     <sprite position={position} scale={[0.2, 0.0375, 1]} renderOrder={10}>
-      <spriteMaterial map={texture} transparent depthTest={false} depthWrite={false} sizeAttenuation={false} fog={false} />
+      <spriteMaterial map={texture} transparent depthTest={false} depthWrite={false} sizeAttenuation={false} fog={fade} />
     </sprite>
   );
 }
@@ -595,6 +595,57 @@ function TargetBeam() {
   );
 }
 
+/** 📦 Delivery pads (green = depot, blue = places, yellow = where to go now), red no-fly cylinders over village
+ *  centres, and the parcel hanging under the drone while it carries one. */
+function DeliveryLayer() {
+  const { delivery: info } = useSimUi();
+  const parcel = useRef<THREE.Mesh>(null!);
+  const pads = useRef<THREE.Group>(null!);
+  useFrame(() => {
+    const st = sim.latest;
+    const carrying = !!st?.delivery && st.delivery.carrying_kg > 0;
+    parcel.current.visible = carrying;
+    if (carrying && st) parcel.current.position.set(st.pos_m[0], st.pos_m[1], st.pos_m[2] - 0.35);
+    const tid = st?.delivery?.target?.id;
+    pads.current.children.forEach((c) => {
+      const on = c.userData.id === tid;
+      ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(on ? '#ffd166' : c.userData.kind === 'depot' ? '#06d6a0' : '#4cc9f0');
+    });
+  });
+  return (
+    <group>
+      <mesh ref={parcel} visible={false}>
+        <boxGeometry args={[0.22, 0.22, 0.18]} />
+        <meshStandardMaterial color="#b07a46" roughness={0.9} />
+      </mesh>
+      {info && (
+        <>
+          <group ref={pads}>
+            {info.places.map((p) => (
+              <mesh key={p.id} position={[p.x_m, p.y_m, 0.04]} userData={{ id: p.id, kind: p.kind }}>
+                <ringGeometry args={[info.pad_radius_m - 0.5, info.pad_radius_m, 32]} />
+                <meshBasicMaterial color="#4cc9f0" transparent opacity={0.9} />
+              </mesh>
+            ))}
+          </group>
+          {info.places.filter((p) => p.kind !== 'depot').map((p) => (
+            <Beacon key={`b${p.id}`} text={`📦 ${p.name.replace(/^the /, '')}`} position={[p.x_m, p.y_m, 3]} fade />
+          ))}
+          {info.zones.map((z) => (
+            <group key={z.name + z.x_m}>
+              <mesh position={[z.x_m, z.y_m, 15]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[z.radius_m, z.radius_m, 30, 40, 1, true]} />
+                <meshBasicMaterial color="#ef476f" transparent opacity={0.12} depthWrite={false} side={THREE.DoubleSide} />
+              </mesh>
+              <Beacon text={`⛔ ${z.name} (no-fly)`} position={[z.x_m, z.y_m, 32]} fade />
+            </group>
+          ))}
+        </>
+      )}
+    </group>
+  );
+}
+
 /** Fetch the square of chunks around the drone whenever it is a chunk or more away from the last centre. */
 function useChunks(info: OpenWorldInfo): OwArea | null {
   const [area, setArea] = useState<OwArea | null>(null);
@@ -603,6 +654,7 @@ function useChunks(info: OpenWorldInfo): OwArea | null {
   const version = useRef(0);
   useEffect(() => {
     let alive = true;
+    centre.current = null; // a (re)start always fetches
     const check = () => {
       const p = sim.latest?.pos_m ?? [0, 0, 0];
       const cx = Math.floor(p[0] / info.chunk_m), cy = Math.floor(p[1] / info.chunk_m);
@@ -648,6 +700,7 @@ export default function OpenWorld({ info }: { info: OpenWorldInfo }) {
       )}
       <HomePad />
       <TargetBeam />
+      <DeliveryLayer />
       <Beacon text="🏠 Home" position={[0, 0, 4]} />
       {info.landmarks.map((l) => {
         const Model = MODELS[l.id];

@@ -4,6 +4,7 @@
 // heading mark, then fly.
 
 import { useEffect, useRef, useState } from 'react';
+import DeliveryPanel from './DeliveryPanel';
 import { navTarget, owArea, SURFACE_RGB } from './OpenWorld';
 import { sim, useSimUi, useThrottledState, type Landmark } from './sim';
 
@@ -176,6 +177,26 @@ function MiniMap({ marks, target, headingUp, rangeM }: { marks: Target[]; target
         }
         g.fillText(m.icon, S / 2 + dx, S / 2 + dy);
       }
+      // 📦 no-fly zones (red) and delivery pads
+      const di = sim.delivery;
+      if (di && s.delivery) {
+        for (const z of di.zones) {
+          let zx = (z.x_m - x) * ppm, zy = -(z.y_m - y) * ppm;
+          [zx, zy] = [zx * Math.cos(rot) - zy * Math.sin(rot), zx * Math.sin(rot) + zy * Math.cos(rot)];
+          g.fillStyle = 'rgba(239, 71, 111, 0.35)';
+          g.beginPath();
+          g.arc(S / 2 + zx, S / 2 + zy, z.radius_m * ppm, 0, Math.PI * 2);
+          g.fill();
+        }
+        const tid = s.delivery.target?.id;
+        for (const p of di.places) {
+          let px = (p.x_m - x) * ppm, py = -(p.y_m - y) * ppm;
+          [px, py] = [px * Math.cos(rot) - py * Math.sin(rot), px * Math.sin(rot) + py * Math.cos(rot)];
+          if (Math.hypot(px, py) > S / 2 - 6) continue;
+          g.fillStyle = p.id === tid ? '#ffd166' : p.kind === 'depot' ? '#06d6a0' : '#4cc9f0';
+          g.fillRect(S / 2 + px - 3, S / 2 + py - 3, 6, 6);
+        }
+      }
       // the drone: an arrow pointing where the nose points
       g.save();
       g.translate(S / 2, S / 2);
@@ -272,7 +293,8 @@ export default function NavHud() {
   useEffect(() => {
     if (!targetId && auto) setTargetId(auto.id); // lock the quest: it mustn't switch as the drone moves
   }, [targetId, auto]);
-  navTarget.current = target && openworld ? { x: target.x_m, y: target.y_m } : null;
+  const dt = s?.delivery?.target;
+  navTarget.current = dt ? { x: dt.x_m, y: dt.y_m } : target && openworld && !s?.delivery ? { x: target.x_m, y: target.y_m } : null;
   const score = s?.coins?.score ?? 0;
   const lastScore = useRef(score);
   useEffect(() => {
@@ -349,7 +371,7 @@ export default function NavHud() {
       <CompassTape heading={heading} x={x} y={y} marks={marks} target={target} />
       {cheer && <div className="nav-cheer">{cheer}</div>}
       <div className="nav-left">
-        {quest}
+        {s.delivery ? <DeliveryPanel d={s.delivery} /> : quest}
         <div className="nav-where">
           📍 {ns}, {ew} of home · {z.toFixed(1)} m up · {speed.toFixed(1)} m/s
           {s.ground && <> · over <b>{s.ground}</b></>}

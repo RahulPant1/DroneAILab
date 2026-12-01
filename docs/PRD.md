@@ -242,6 +242,19 @@ Real hardware, firmware hardening and commercial ideas are parked in docs/discus
 ### Roadmap (do NOT install or scaffold)
 PX4 SITL + Gazebo + MAVSDK, ROS 2, camera/vision, RL, NVIDIA Warp acceleration.
 
+Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "go"):
+- 🧠 Sense-and-avoid while travelling: take the map away; the forward camera (Depth Anything, Lab 14) must notice
+  obstacles (the 60 m mast) and brake or climb. Map vs sensor.
+- 🛰 Optical flow on ArduPilot SITL: SIM_FLOW_ENABLE + EK3_SRC1_VELXY = 5, same no-GPS hover / square as Lab 16;
+  compare with ours, try FLOW_FXSCALER.
+- 🌙 Night, fog and rain: camera navigation and depth models degrade; when sensors fail.
+- 🐝 Swarm light show: the friends fly to the points of a drawn shape without colliding (assignment + paths).
+- 🎯 Following a moving target: chase a walker or a car on the open world's roads with the camera (tracking, prediction).
+- 🎛 MPC controller: a controller that plans ahead, compared with the PID cascade at 12 m/s corners (maths only).
+- 🗺 Plan round instead of over: A* over the open world's map, energy of "fly over" vs "go round" (links lessons 31/34).
+- 🚁 Losing a motor on a hexacopter (ArduPilot SITL motor failure), and system identification from flight logs.
+- 🤖 Reinforcement learning (also on the list above): needs PyTorch, ~200 MB.
+
 ---
 
 ## 6. Learning design

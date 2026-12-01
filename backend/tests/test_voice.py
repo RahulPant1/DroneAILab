@@ -239,3 +239,14 @@ def test_go_to_a_landmark_by_voice_in_the_open_world():
     assert quick_parse("fly to the water tower")[0]["place"] == "water_tower"
     with pytest.raises(VoiceError):
         check(a, {**ctx, "openworld": False})
+
+
+def test_delivery_voice_phrases():
+    from backend.voice.commands import VoiceError, check, quick_parse
+    assert quick_parse("start deliveries") == [{"action": "delivery", "do": "start"}]
+    assert quick_parse("next job") == [{"action": "delivery", "do": "decline"}]
+    assert quick_parse("yes") is None  # 'yes' stays a confirmation
+    ctx = {"flying": False, "wingmen": 0, "delivery": False, "scene": "x", "course": None, "race": None}
+    with pytest.raises(VoiceError):
+        check({"action": "delivery", "do": "accept"}, ctx)
+    assert check({"action": "delivery", "do": "accept"}, {**ctx, "delivery": True})["do"] == "accept"

@@ -111,6 +111,14 @@ class QuadcopterPhysics:
         # A Terrain (sim/terrain.py) sets this, so the drone lands on hillsides and can fly into them.
         self.ground_height_fn = None
         self.last_impact_m_s = 0.0  # speed at the most recent touch-down (a gentle landing is < ~1 m/s)
+        self.payload_kg = 0.0  # 📦 something hanging under the drone (a delivery parcel); the controller isn't told
+
+    def set_payload(self, kg: float) -> None:
+        """Carry (or drop) a payload: it adds to the mass that thrust must lift and accelerate. The controller still
+        believes the configured mass, so its integral term has to learn the difference (like a real autopilot)."""
+        self.payload_kg = max(0.0, float(kg))
+        self.mass_kg = self.cfg.mass_kg + self.payload_kg
+        self.gravity_n = np.array([0.0, 0.0, -self.mass_kg * GRAVITY_M_S2])
 
     def motor_speed_command(self, motor_pct: np.ndarray) -> np.ndarray:
         """Convert motor % (0-100) into a target spin speed.

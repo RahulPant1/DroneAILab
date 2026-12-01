@@ -14,6 +14,7 @@ import { speak, useVoice } from './Voice';
 
 const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
   { id: 'world', icon: '🌍', label: 'Open world', run: () => sim.send('openworld', { on: true }) },
+  { id: 'delivery', icon: '📦', label: 'Deliveries', run: () => sim.send('delivery', { action: 'start' }) },
   { id: 'free', icon: '🎈', label: 'Free fly', run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } },
   { id: 'race', icon: '🏁', label: 'Race rings', run: () => sim.send('race', { track: 'first_flight' }) },
   { id: 'eight', icon: '♾️', label: 'Figure eight', run: () => sim.send('race', { track: 'figure_eight' }) },

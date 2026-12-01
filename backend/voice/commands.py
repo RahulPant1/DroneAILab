@@ -62,6 +62,7 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "wind": ("set the wind (speed_m_s 0-10, from north/east/south/west)", False),
     "lidar": ("lidar on or off (on)", False),
     "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
+    "delivery": ("delivery game: do = start / accept / decline / go (fly to where the parcel is or goes)", False),
     "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
     "sensors": ("realistic noisy sensors on or off (on)", False),
     "reset": ("put the drone back on the ground at the start", True),
@@ -107,6 +108,7 @@ def context(session) -> dict:
         "wingmen": session.formation.count,
         "cruise_m_s": session.cruise_m_s,
         "openworld": bool(getattr(session, "openworld", False)),
+        "delivery": getattr(session, "delivery", None) is not None,
         "shape": session.formation.shape,
     }
 
@@ -167,6 +169,15 @@ QUICK = [
     (re.compile(r"^(?:lidar|laser) (on|off)$|^turn (on|off) (?:the )?(?:lidar|laser)$"),
      lambda m: {"action": "lidar", "on": (m.group(1) or m.group(2)) == "on"}),
     (re.compile(r"^(?:no wind|calm|wind off|stop the wind|turn off (?:the )?wind)$"), lambda m: {"action": "wind", "speed_m_s": 0.0}),
+    # 📦 delivery game
+    (re.compile(r"^(?:start |play |do )?(?:deliveries|delivery|delivering|parcels)(?: game)?$|^(?:let s|lets) deliver(?: parcels)?$"),
+     lambda m: {"action": "delivery", "do": "start"}),
+    (re.compile(r"^accept(?: (?:the|this|that) (?:job|parcel|delivery))?$|^take (?:the|this|that) (?:job|parcel|delivery)$|^(?:i ll|i will) (?:take|do) it$"),
+     lambda m: {"action": "delivery", "do": "accept"}),
+    (re.compile(r"^(?:decline|skip|no thanks|refuse)(?: (?:the|this|that) (?:job|parcel|delivery))?$|^(?:next|another|different) (?:job|parcel|delivery)$"),
+     lambda m: {"action": "delivery", "do": "decline"}),
+    (re.compile(r"^(?:deliver|take|fly)(?: it| the parcel| the package)?(?: there)?$|^(?:go|fly) to the (?:parcel|pickup|pad|customer)$|^deliver the (?:parcel|package)$"),
+     lambda m: {"action": "delivery", "do": "go"}),
     # 🚁 open world: fly by itself to a landmark
     (re.compile(r"^(?:go|fly|take me|bring me|travel|head|lets go|let s go) (?:over )?to (?:the )?"
                 r"(windmill|water tower|tower|radio mast|mast|lighthouse|light house|castle|big wheel|ferris wheel|wheel)$"),
@@ -411,6 +422,13 @@ def check(action: dict, ctx: dict) -> dict:
         a["from"] = action.get("from") if action.get("from") in COMPASS else "west"
     elif name in ("lidar", "sensors"):
         a["on"] = bool(action.get("on", True))
+    elif name == "delivery":
+        do = action.get("do")
+        if do not in ("start", "accept", "decline", "go"):
+            raise VoiceError("For deliveries say: start deliveries, accept, decline, or deliver it.")
+        if do != "start" and not ctx.get("delivery"):
+            raise VoiceError("Start deliveries first: say 'deliveries'.")
+        a["do"] = do
     elif name == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         if action.get("place") not in LANDMARK_BY_ID:
@@ -473,6 +491,9 @@ def describe(a: dict) -> str:
     if n == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         return f"fly to {LANDMARK_BY_ID[a['place']].name} by itself"
+    if n == "delivery":
+        return {"start": "start the delivery game", "accept": "accept the job", "decline": "decline the job",
+                "go": "fly to the parcel's pad by itself"}[a["do"]]
     return ACTIONS[n][0]
 
 
@@ -483,6 +504,13 @@ def to_messages(a: dict, session) -> list[dict]:
         return [{"cmd": n}]
     if n == "takeoff":
         return [{"cmd": "takeoff", "alt_m": a["height_m"]}]
+    if n == "delivery":
+        if a["do"] != "go":
+            return [{"cmd": "delivery", "action": a["do"]}]
+        t = session.delivery.target() if getattr(session, "delivery", None) else None
+        if t is None:
+            raise VoiceError("There's no parcel to fly to: accept a job first.")
+        return [{"cmd": "travel", "x_m": t.x_m, "y_m": t.y_m, "label": t.name}]
     if n == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         lm = LANDMARK_BY_ID[a["place"]]
@@ -557,6 +585,8 @@ def short_word(a: dict) -> str:
         return f"{a['level'].capitalize()} speed!"
     if n == "travel":
         return "On my way!"
+    if n == "delivery":
+        return {"start": "Deliveries!", "accept": "Job accepted!", "decline": "Next job!", "go": "On my way!"}[a["do"]]
     if n == "formation":
         return f"{a['count']} friends!" if a["count"] else "Bye friends!"
     return {"takeoff": "Taking off!", "land": "Landing!", "hover": "Stopping!", "go_home": "Going home!",

@@ -53,6 +53,7 @@ export interface SimState {
   flow: FlowStatus | null; // 👁 camera navigation (null = off)
   loop: LoopStatus | null; // 🔁 loop closure (null = off)
   travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
+  delivery: DeliveryStatus | null; // 📦 delivery missions (null = off)
   coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
@@ -406,6 +407,42 @@ export interface FlowStatus {
   h?: number;
 }
 
+/** 📦 Deliveries (backend/games/delivery.py). */
+export interface DeliveryPlace { id: string; name: string; x_m: number; y_m: number; kind: 'depot' | 'landmark' | 'village' }
+export interface DeliveryInfo {
+  places: DeliveryPlace[];
+  zones: { name: string; x_m: number; y_m: number; radius_m: number }[];
+  pad_radius_m: number;
+  pad_height_m: number;
+}
+export interface DeliveryJob {
+  number: number;
+  pickup: DeliveryPlace;
+  dropoff: DeliveryPlace;
+  weight_kg: number;
+  wind_m_s: number;
+  wind_from_deg: number;
+  route_m: number;
+  reward: number;
+  heavy: boolean;
+  energy_pct?: number;
+}
+export interface DeliveryStatus {
+  phase: string; // offer | loading_at_depot | to_pickup | to_dropoff | delivered
+  score: number;
+  delivered: number;
+  best: number;
+  offer: DeliveryJob | null;
+  checks: { id: string; status: 'pass' | 'warn' | 'fail'; label: string; detail: string }[];
+  job: DeliveryJob | null;
+  target: DeliveryPlace | null;
+  carrying_kg: number;
+  hold: number; // 0-1: how long it has held still over the pad
+  zone: string | null; // inside this village centre right now
+  zone_entries: number;
+  house_passes: number;
+}
+
 /** 🚁 Travel (backend/autonomy/travel.py): climb to a safe height, fly there, come down. */
 export interface TravelStatus {
   label: string;
@@ -479,7 +516,8 @@ class SimConnection {
   terrain: TerrainInfo | null = null; // 🏔 hills / a real place (null = flat ground)
   openworld: OpenWorldInfo | null = null; // 🌍 the endless countryside (null = off)
   loopPath: [number, number][] = []; // 🔁 the remembered path (kept between the frames that carry it)
-  coinsGot: Set<string> = new Set(); // 🪙 collected coins (ids), kept between the frames that carry the list
+  coinsGot: Set<string> = new Set();
+  delivery: DeliveryInfo | null = null; // 📦 pads and no-fly zones (sent once) // 🪙 collected coins (ids), kept between the frames that carry the list
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
@@ -533,7 +571,12 @@ class SimConnection {
       if (msg.course !== undefined) this.course = msg.course as Course | null;
       if (msg.race !== undefined) this.race = msg.race as RaceTrack | null;
       if (msg.terrain !== undefined) this.terrain = msg.terrain as TerrainInfo | null;
-      if (msg.openworld !== undefined) this.openworld = msg.openworld as OpenWorldInfo | null;
+      if (msg.openworld !== undefined) {
+        const ow = msg.openworld as OpenWorldInfo | null;
+        // keep the same object when nothing changed (a new one would make the 3D world reload all its chunks)
+        if (!ow || !this.openworld || JSON.stringify(ow) !== JSON.stringify(this.openworld)) this.openworld = ow;
+      }
+      if (msg.delivery !== undefined) this.delivery = msg.delivery as DeliveryInfo | null;
       if (msg.message) this.addLog(msg.type === 'error' ? 'error' : 'info', msg.message);
       this.bump();
     };

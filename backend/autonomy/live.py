@@ -24,6 +24,8 @@ from backend.sim import terrain
 from backend.sim.runner import RealtimeSim
 from backend.sim.terrain import Terrain
 
+from backend.games.delivery import BATTERY as DELIVERY_BATTERY
+from backend.games.delivery import Delivery
 from backend.games.race import TRACKS, Race
 
 from .agile import METHOD_NAMES as AGILE_NAMES
@@ -104,6 +106,9 @@ class MissionSim(RealtimeSim):
         self._loop_sent = -1
         self._flow_sent_s = -1.0
         self.travel: travelmod.Traveller | None = None  # 🚁 "fly me there" autopilot (travel.py)
+        self.delivery: Delivery | None = None  # 📦 delivery missions (games/delivery.py), open world only
+        self._rtl_travel = False
+        self._dl_step = 0
         self.coins_got: set[str] = set()  # 🪙 collected in this open world (kept across resets, like a game)
         self.coin_score = 0
         self._coins_version = 0
@@ -143,6 +148,10 @@ class MissionSim(RealtimeSim):
         super().reset(config, seed)
         self.lidar_view = Perception(self.seed) if self.lidar_on else None  # Reset = an empty map
         self.sim.physics.ground_height_fn = self.terrain.height if self.terrain else None
+        self._rtl_travel = False
+        if self.delivery is not None and self.delivery.phase == "to_dropoff":
+            self.delivery.phase = "to_pickup"  # a reset drops the parcel: go and get it again
+            self.notices.append("📦 The parcel fell off in the reset: pick it up again.")
         if self.openworld:
             self.pilot.max_range_m = openworld.RANGE_M  # the world has no edge (a fresh Pilot has the 200 m leash)
         self._make_flow_nav()
@@ -202,6 +211,7 @@ class MissionSim(RealtimeSim):
         self.course_id = scenario_id
         self.terrain = None  # courses are built on flat ground
         self.openworld = False
+        self._end_delivery()
         self.plan = None
         self.explore_args = None
         if scenario_id == FARM_ID:
@@ -227,6 +237,7 @@ class MissionSim(RealtimeSim):
             self.course_id, self.mission = None, None  # a race replaces a course
             self.terrain = None
             self.openworld = False
+            self._end_delivery()
             self.explore_args = None
         self.reset()
         if not track_id:
@@ -325,6 +336,7 @@ class MissionSim(RealtimeSim):
         self.course_id, self.mission, self.plan, self.explore_args = None, None, None, None
         self.terrain = new
         self.openworld = False
+        self._end_delivery()
         self._terrain_version += 1
         self.reset()
         if not new:
@@ -343,6 +355,8 @@ class MissionSim(RealtimeSim):
             self.terrain = None
             self._terrain_version += 1
         self.openworld = bool(on)
+        if not on:
+            self._end_delivery()
         self._ow_collider = openworld.Collider()
         self.coins_got, self.coin_score = set(), 0
         self._coins_version += 1
@@ -512,12 +526,17 @@ class MissionSim(RealtimeSim):
             self.explore_phase = "stopped"
         est = self.sim.estimate
         sx, sy = float(est.pos_m[0]), float(est.pos_m[1])
-        p = travelmod.plan((sx, sy), (x, y), openworld.boxes_near)
+        from backend.games.delivery import HOUSE_LOW_M
+        d = self.delivery
+        p = travelmod.plan((sx, sy), (x, y), openworld.boxes_near, d.zones if d else (),
+                           house_clearance_m=HOUSE_LOW_M + 0.5 if d else None)
         start_alt = float(est.pos_m[2]) if not self.state.on_ground else 0.0
         self.travel = travelmod.Traveller(p, start_alt, self.cruise_m_s, label or f"({x:.0f}, {y:.0f})")
         self.pilot.mode = "mission"
         over = f", over {p.tallest} ({p.tallest_m:.0f} m)" if p.tallest else ""
         around = f" It goes round {', '.join(p.detours)}: too tall to fly over." if p.detours else ""
+        if p.zone_detours:
+            around += f" It goes round the centre of {', '.join(p.zone_detours)} (no-fly zone)."
         msg = (f"🚁 Flying to {self.travel.label}: {p.length_m:.0f} m at {p.cruise_alt_m:.0f} m up{over}, "
                f"{self.travel.speed:g} m/s.{around} Any key or button takes over.")
         self.pilot.message = msg
@@ -544,6 +563,79 @@ class MissionSim(RealtimeSim):
             self.pilot.message = msg
             self.notices.append(msg)
         return sp
+
+    # ---- 📦 deliveries (games/delivery.py) ----
+
+    def start_delivery(self, action: str) -> str:
+        """start | accept | decline | quit. Starting turns on the open world and a small battery."""
+        if action == "start":
+            if not self.openworld:
+                self.load_openworld(True)
+            self.set_battery(True, DELIVERY_BATTERY["cells"], DELIVERY_BATTERY["capacity_mah"])
+            cfg = self.config
+            wh = DELIVERY_BATTERY["cells"] * 3.7 * DELIVERY_BATTERY["capacity_mah"] / 1000.0
+            self.delivery = Delivery(seed=self.seed, base_mass_kg=cfg.mass_kg, base_hover_w=152.0 * cfg.mass_kg ** 1.5,
+                                     battery_wh=wh, payload_limit_kg=round(0.35 * cfg.mass_kg, 2),
+                                     speed_m_s=max(self.cruise_m_s, travelmod.MIN_TRAVEL_SPEED_M_S))
+            return ("📦 Deliveries! Read the job and the pre-flight check, then Accept or Decline. Pads glow on the map; "
+                    "red circles are village centres (no-fly). Come down over a pad (under 2 m) and hold still for 2 s "
+                    "to pick up or drop off. Land on the depot pad for a fresh battery.")
+        d = self.delivery
+        if d is None:
+            raise ValueError("Start deliveries first.")
+        if action == "accept":
+            if d.offer is None:
+                return "Finish this delivery first."
+            j = d.accept()
+            toward = (j.wind_from_deg + 180.0) % 360.0  # compass: where it blows TO
+            self.set_wind(j.wind_m_s, (90.0 - toward) % 360.0, round(0.2 * j.wind_m_s, 2))
+            first = "the parcel is here at the depot: hover low over the pad" if j.pickup.id == "depot" else f"fly to {j.pickup.name}"
+            return (f"📦 Job {j.number} accepted: {j.weight_kg:.2f} kg to {j.dropoff.name}. Wind {j.wind_m_s:g} m/s. First, {first}.")
+        if action == "decline":
+            d.speed_m_s = max(self.cruise_m_s, travelmod.MIN_TRAVEL_SPEED_M_S)
+            return "📦 " + d.decline()
+        if action == "quit":
+            self._end_delivery()
+            return "📦 Deliveries over."
+        raise ValueError("Delivery: start, accept, decline or quit.")
+
+    def _end_delivery(self) -> None:
+        if getattr(self, "delivery", None) is not None:
+            self.delivery = None
+            self.sim.physics.set_payload(0.0)
+
+    def delivery_info(self) -> dict | None:
+        return self.delivery.static_info() if self.delivery else None
+
+    def _update_delivery(self, s: State, dt_s: float) -> None:
+        d = self.delivery
+        d.speed_m_s = max(self.cruise_m_s, travelmod.MIN_TRAVEL_SPEED_M_S)  # the energy estimate follows your speed
+        for msg in d.update(s, dt_s):
+            self.notices.append(msg)
+            self.pilot.message = msg
+        kg = d.carrying()
+        if abs(kg - self.sim.physics.payload_kg) > 1e-9:
+            self.sim.physics.set_payload(kg)
+        b = self.sim.battery
+        if (b is not None and s.on_ground and not self.pilot.sp.armed and b.soc < 0.98
+                and math.hypot(s.pos_m[0], s.pos_m[1]) < 3.0):
+            self.set_battery(True, DELIVERY_BATTERY["cells"], DELIVERY_BATTERY["capacity_mah"])
+            self.notices.append("🔋 Fresh battery from the depot.")
+
+    def check_battery(self) -> None:
+        """The battery failsafe; in the open world its 'fly home' is a safe travel (over the trees, round zones)."""
+        super().check_battery()
+        if self.openworld and self._batt_fs == "rtl" and not self._rtl_travel:
+            self._rtl_travel = True
+            try:
+                self.start_travel(self.home_xy[0], self.home_xy[1], "home (battery low)")
+            except ValueError:
+                pass
+        if self._batt_fs == "rtl" and self.travel is None and self._rtl_travel and self.pilot.mode == "hover":
+            est = self.sim.estimate
+            if math.hypot(est.pos_m[0] - self.home_xy[0], est.pos_m[1] - self.home_xy[1]) < 1.0:
+                self._batt_fs = "land"
+                self.pilot.land(est)
 
     def _openworld_boxes(self, x: float, y: float, r_m: float) -> list:
         return [b for b, _ in openworld.boxes_near(x, y, r_m)] if self.openworld else []
@@ -615,6 +707,7 @@ class MissionSim(RealtimeSim):
         w = EXPLORE_WORLDS[world]
         self.race = None
         self.openworld = False
+        self._end_delivery()
         self.plan = None
         self.course_id = f"explore_{world}"
         self.mission = Mission([w.start], list(w.walls), EXPLORE_ALT_M, 1.5)
@@ -997,6 +1090,10 @@ class MissionSim(RealtimeSim):
     def _leader_setpoint(self, dt_s: float) -> Setpoint:
         s = self.state
         self.check_battery()
+        if self.delivery is not None:
+            self._dl_step += 1
+            if self._dl_step % 10 == 0:  # 50 Hz
+                self._update_delivery(s, dt_s * 10)
         if self.lidar_view is not None and not isinstance(self.follower, SenseFollower):
             if self.openworld and self._ow_step % 250 == 0:  # the lidar's obstacle list follows the drone (every 0.5 s)
                 self._ow_lidar_boxes = self._openworld_boxes(float(s.pos_m[0]), float(s.pos_m[1]), 30.0)
@@ -1122,6 +1219,8 @@ class MissionSim(RealtimeSim):
                 text += (" 🗺 Note: lidar scan matching (SLAM) needs the Kalman filter, so it is paused: without GPS the "
                          "position will now drift. Pick Kalman (EKF) again to bring it back.")
             return text
+        if cmd == "delivery":
+            return self.start_delivery(str(args.get("action", "start")))
         if cmd == "travel":
             return self.start_travel(args.get("x_m"), args.get("y_m"), args.get("label"))
         if cmd == "goto_point" and self.openworld:
@@ -1170,6 +1269,8 @@ class MissionSim(RealtimeSim):
         snap["ground"] = self._ground_name()  # 🌍 what's under the drone in the open world
         snap["flow"] = self._flow_snapshot()
         snap["loop"] = self._loop_snapshot()
+        b = self.sim.battery
+        snap["delivery"] = self.delivery.snapshot(100.0 * b.soc if b else None) if self.delivery else None
         snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
         if self.openworld:
             snap["coins"] = {"score": self.coin_score, "got_n": len(self.coins_got), "version": self._coins_version}

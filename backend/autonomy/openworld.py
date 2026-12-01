@@ -32,6 +32,7 @@ CHUNK_M = 64.0
 CELL_M = 2.0  # surface grid
 CELLS = int(CHUNK_M / CELL_M)  # 32 x 32 per chunk
 RANGE_M = 5000.0  # the pilot may fly this far from home (the world itself never ends)
+VILLAGE_CENTRE_R_M = 45.0  # 📦 a village centre is a no-fly zone (radius round the crossroads)
 COIN_TRAIL_CHANCE = 0.35  # share of chunks with a trail of coins
 COIN_RADIUS_M = 1.4  # fly this close (centre to centre) to collect one
 STAR_ABOVE_M = 4.0  # each landmark's ⭐ floats this far above its top
@@ -246,6 +247,36 @@ def _crossing_xy(i: int, j: int) -> tuple[float, float]:
         x = ROAD_OFFSET_M[0] + i * ROAD_SPACING_M + ROAD_WOBBLE_M * math.sin(y / 97.0 + i * 1.7)
         y = ROAD_OFFSET_M[1] + j * ROAD_SPACING_M + ROAD_WOBBLE_M * math.sin(x / 97.0 + j * 1.7 + 0.9)
     return x, y
+
+
+VILLAGE_NAMES = ("Applebrook", "Bramblewick", "Cobblestone", "Dewmere", "Elmhurst", "Fernvale", "Goosefoot",
+                 "Hollybush", "Ivydale", "Juniper Cross", "Kettlewell", "Larkspur", "Meadowsweet", "Nettlebed",
+                 "Oakhollow", "Pebbleford", "Quillby", "Rushmoor", "Saltmarsh", "Thistledown", "Upton Green",
+                 "Willowbank")
+
+
+@lru_cache(maxsize=256)
+def village(i: int, j: int) -> dict | None:
+    """The village at road crossing (i, j): its name, centre and radius (houses + a margin), or None."""
+    houses = village_houses(i, j)
+    if not houses:
+        return None
+    cx, cy = _crossing_xy(i, j)
+    r = VILLAGE_CENTRE_R_M  # the village centre (the houses also go on along the roads: those are "over a house")
+    name = VILLAGE_NAMES[int(_rng(17, i, j).integers(len(VILLAGE_NAMES)))]
+    return {"id": f"v{i}_{j}", "name": name, "x_m": round(cx, 2), "y_m": round(cy, 2), "radius_m": round(r, 1),
+            "houses": len(houses)}
+
+
+def villages_near(x: float, y: float, r_m: float) -> list[dict]:
+    """Every village whose centre is within r_m of (x, y)."""
+    out = []
+    for i, j, cx, cy in _crossroads_near(x - r_m, y - r_m, x + r_m, y + r_m):
+        if math.hypot(cx - x, cy - y) <= r_m:
+            v = village(i, j)
+            if v:
+                out.append(v)
+    return out
 
 
 def _house_box(h: tuple) -> Box:
