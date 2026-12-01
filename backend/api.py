@@ -37,6 +37,8 @@
                                WS {"cmd": "plan", "spec": {...}} flies it (re-checked; refused if any check FAILs);
                                WS {"cmd": "precland", "mode": "vision"|"gps"}, {"cmd": "camera", "enabled"}, {"cmd": "speed", "factor"}
 
+  GET  /api/vision/status      -> 📷 {depth: {available, why, loaded, ...}, photogrammetry: {available, why}}
+  POST /api/vision/depth?w=&h= -> raw RGB bytes of your photo -> relative depth picture (Depth Anything V2, CPU)
   GET  /api/voice/status       -> 🎙 {available, detail, loaded}
   POST /api/voice/warmup       -> 🎙 Talk pressed: start loading Whisper + the LLM in the background
   POST /api/voice/transcribe   -> raw audio body (webm/ogg/wav) -> {text, seconds} (offline Whisper, CPU)
@@ -81,6 +83,8 @@ from .sim.config import GAIN_LIMITS, LIMITS, PRESETS, ConfigError, DroneConfig, 
 from .autonomy.live import MissionSim
 from .voice import commands as voice
 from .voice import stt
+from .vision import depth as vision_depth
+from .vision import photogrammetry as vision_sfm
 from .games.race import TRACKS, load_best_times
 from .logdoctor import preflight
 from .logdoctor import store as logstore
@@ -514,6 +518,32 @@ async def _with_ai(call):
             raise HTTPException(502, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
+
+
+@app.get("/api/vision/status")
+def vision_status() -> dict:
+    ok, why = vision_sfm.available()
+    return {"depth": vision_depth.info(), "photogrammetry": {"available": ok, "why": why}}
+
+
+@app.post("/api/vision/depth")
+async def vision_photo_depth(request: Request, w: int, h: int) -> dict:
+    raw = await request.body()
+
+    def work() -> dict:
+        if not _heavy_work.acquire(timeout=10):
+            raise HTTPException(429, "Another run is still going. Try again in a moment.")
+        try:
+            return vision_depth.photo_depth(raw, w, h)
+        finally:
+            _heavy_work.release()
+
+    try:
+        return await asyncio.to_thread(work)
+    except vision_depth.DepthUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.get("/api/voice/status")

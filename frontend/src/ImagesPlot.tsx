@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { ImagesExtra, PlotDef } from './lab';
-import { drawNdvi } from './ndvi';
+import { drawNdvi, PALETTES } from './ndvi';
 
 type Frame = ImagesExtra['frames'][number];
 
@@ -13,6 +13,22 @@ function Picture({ f }: { f: Frame }) {
     if (!ctx) return;
     if (f.colormap === 'ndvi') {
       drawNdvi(ctx, f.image, f.w, f.h, f.marks ?? []);
+      return;
+    }
+    if (f.colormap) {
+      const bytes = atob(f.image);
+      const img = ctx.createImageData(f.w, f.h);
+      if (f.colormap === 'rgb') {
+        for (let i = 0, j = 0; i < f.w * f.h; i++, j += 3) img.data.set([bytes.charCodeAt(j), bytes.charCodeAt(j + 1), bytes.charCodeAt(j + 2), 255], 4 * i);
+      } else {
+        const pal = PALETTES[f.colormap];
+        for (let i = 0; i < bytes.length; i++) {
+          const b = bytes.charCodeAt(i);
+          const [r, g, bl] = b === 0 ? [8, 10, 16] : pal(f.colormap === 'diff' ? b / 255 : (b - 1) / 254);
+          img.data.set([r, g, bl, 255], 4 * i);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
       return;
     }
     const bytes = atob(f.image);
@@ -32,8 +48,10 @@ function Picture({ f }: { f: Frame }) {
     <figure className="cam-frame">
       <canvas ref={ref} width={f.w} height={f.h} style={f.colormap === 'ndvi'
         ? { width: f.w * Math.min(2.4, 440 / Math.max(f.w, f.h)), height: f.h * Math.min(2.4, 440 / Math.max(f.w, f.h)) }
-        : { width: f.w * 1.6, height: f.h * 1.6 }} />
-      <figcaption className="small">{f.caption ?? `${f.alt_m.toFixed(1)} m up · ${f.detection ? `marker: ${f.detection.pixels} px` : 'no marker'}`}</figcaption>
+        : f.colormap
+          ? { width: f.w * Math.min(4, 300 / Math.max(f.w, f.h)), height: f.h * Math.min(4, 300 / Math.max(f.w, f.h)), imageRendering: f.colormap === 'rgb' || f.colormap === 'depth' ? 'auto' : 'pixelated' }
+          : { width: f.w * 1.6, height: f.h * 1.6 }} />
+      <figcaption className="small">{f.caption ?? `${(f.alt_m ?? 0).toFixed(1)} m up · ${f.detection ? `marker: ${f.detection.pixels} px` : 'no marker'}`}</figcaption>
     </figure>
   );
 }
@@ -41,7 +59,7 @@ function Picture({ f }: { f: Frame }) {
 export default function ImagesPlot({ plot }: { plot: PlotDef }) {
   const frames = (plot.extra as unknown as ImagesExtra | undefined)?.frames ?? [];
   return (
-    <figure className="chart">
+    <figure className={frames.length > 2 || frames.some((f) => f.colormap === 'rgb') ? 'chart images-wide' : 'chart'}>
       <figcaption>
         <b>{plot.title}</b>
         <span className="how">{plot.how_to_read}</span>

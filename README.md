@@ -59,6 +59,8 @@ Found along the way: ArduPilot's GUIDED input shaper has a 5 m/s³ jerk limit (`
 
 **Real ground, and checks before and after the first flight.** The 3D view now has grass, sky, trees and the sun's shadow (🌳 Realistic / ▦ Simple), and 🏔 **terrain** that is real for the physics too: altitude is measured from home like a barometer, so flying at 10 m toward a 22 m ridge ends on the hillside. A real place can be downloaded once from open elevation and satellite data (`python -m backend.terrain_fetch`) and flown offline. A ✈ **pre-flight check** reads a parameter file (or a log's parameters) for missing calibrations, failsafes, an RTL switch and out-of-date names. The 🩺 log doctor gained real-hardware checks: compass interference from the motors, motors fighting on yaw, wobble and battery sag per cell, with a "fix these first" list. On ArduCopter SITL with each fault built in, a compass next to the power wires read 134 % (❌) and rate gains ×3.5 wobbled 0.49° at 23 Hz (❌), against 0 % and 0.01° clean ([results](docs/results/hardware-checks.md)).
 
+**Real-world vision models, on the laptop's CPU.** Two tools real drone engineers use, graded against the simulator's truth. **Depth Anything V2** (an AI model, Apache-2.0) guesses depth from one camera picture; the drone turns its unit-less guess into metres using the ground in view (its height and tilt are known), and refuses when a wall fills the picture. That happens only close up, so "can't tell" = brake. Its depth pictures came out about 5 % off, the obstacle distance about 0.3 m off. **COLMAP** turns survey photos into a 3D map: 50 photos of the hill valley → **30,809 points in about a minute**, each photo placed **0.42 m** from the truth although its GPS tag was 2 m off, ground heights **0.40 m** off (0.04 m with RTK tags). The map is saved as a terrain you can fly. Lab experiments 14 and 15, plus a depth picture of your own photo.
+
 **Motor vibration and the notch filter.** ArduPilot SITL shakes the gyro at each rotor's spin rate. DroneLab's log doctor runs an FFT on the batch-sampler data, finds the peak (192 Hz) and recommends a harmonic notch. Flown again: 80 Hz low-pass + notch leaves **0.12 deg/s** of motor noise with **3.1 ms** of gyro delay, against 0.28 deg/s and 12 ms for ArduPilot's default 20 Hz low-pass ([results](docs/results/vibration.md)).
 
 **7. Tested like flight software.** On every push, GitHub Actions runs the test suite, builds the web app, **compiles ArduCopter and flies it**: a full mission, the DroneLab panel, an offboard trajectory, and all 11 fault scenarios.
@@ -103,6 +105,9 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r backend/requirements.txt
 cp .env.example .env
 (cd frontend && npm install)
+# optional, for Lab 14/15 (CPU only, ~130 MB): real-world vision models
+uv pip install --python .venv/bin/python -r backend/requirements-vision.txt
+.venv/bin/python -m backend.vision.depth --download
 ```
 
 ## Fly in the browser
@@ -119,7 +124,7 @@ Click **Take off** (or press T), then hold W/A/S/D or the arrow keys (move), Spa
 - **📡 Lidar** (live) and the **Lidar planner**: 72 laser beams map obstacles the drone doesn't know about; try the *Hidden walls* course.
 - **🌾 Hillside farm** course: fields, buildings, no-fly zones and landing pads. **🧭 Mission planner**: say what to do (local AI) or build the task list by hand, check it, fly it (⏩ speeds up time), then open the **🗺 Field map** (crop health + 🤖 farmer's report); **🎯 Land on pad** with the down camera (picture-in-picture), or GPS only to compare.
 - **🔋 Battery** and **🛠 Build your own drone** (Drone Studio panel): pick frame, motors, props and battery, see weight, thrust-to-weight and flight time, then fly it on its own battery until the low-battery failsafe brings it home.
-- **Lab** tab: eleven guided experiments (thrust, mass, attitude, PID tuning, wind, sensor noise, missions, field survey, precision landing, crop-health map, agile flight) with plots, explanations and "try next" ideas. **History** compares saved runs.
+- **Lab** tab: fifteen guided experiments (thrust, mass, attitude, PID tuning, wind, sensor noise, missions, field survey, precision landing, crop-health map, agile flight, Kalman filter, exploration, 📷 depth from one camera, 📸 photos to a 3D map) with plots, explanations and "try next" ideas. **History** compares saved runs.
 - **🩺 Logs** tab: the flight-log doctor (simulator logs, or upload a real drone's `.BIN`), with a 🤖 local-AI debrief.
 - **💬 Assistant:** the local AI tutor (needs [Ollama](https://ollama.com) with a Gemma model; the app works without it).
 
@@ -142,7 +147,7 @@ In the app: **Fly** tab → **🛰 ArduPilot** → Start. The real autopilot fli
 
 Map ground station: `./scripts/qgc_setup.sh` once (QGroundControl 4.4.5, ~550 MB in `external/`; it needs `sudo apt install libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libpulse-mainloop-glib0`), then `./scripts/qgc.sh`. If the 🛰 panel is running, QGroundControl joins the same flight.
 
-Lessons: [12 · ArduPilot SITL](docs/learn/12-ardupilot-sitl.md), [13 · Fault injection](docs/learn/13-fault-injection.md), [14 · Flight logs](docs/learn/14-flight-logs.md), [17 · Surveys](docs/learn/17-survey.md), [18 · Precision landing](docs/learn/18-precision-landing.md), [19 · AI mission planner](docs/learn/19-ai-mission-planner.md), [20 · Crop-health maps](docs/learn/20-crop-health.md), [21 · Agile flight](docs/learn/21-trajectories.md), [22 · Offboard control + open-source to learn from](docs/learn/22-offboard-ardupilot.md), [23 · Companion computer](docs/learn/23-companion-computer.md), [24 · Kalman filter](docs/learn/24-kalman-filter.md), [25 · Vibration and filters](docs/learn/25-vibration-and-filters.md), [26 · Exploration](docs/learn/26-exploration.md), [27 · Voice commands](docs/learn/27-voice-commands.md), [28 · Digital twin and parameters](docs/learn/28-digital-twin.md), [29 · Terrain and scenery](docs/learn/29-terrain-and-scenery.md), [30 · Pre-flight and hardware checks](docs/learn/30-preflight-and-hardware-checks.md), [31 · Over or around](docs/learn/31-flying-over.md). Ideas for real hardware, waiting for a decision: [docs/discuss-later.md](docs/discuss-later.md). Analyse a log from the terminal: `.venv/bin/python -m backend.logdoctor.analyze path/to/log.BIN`.
+Lessons: [12 · ArduPilot SITL](docs/learn/12-ardupilot-sitl.md), [13 · Fault injection](docs/learn/13-fault-injection.md), [14 · Flight logs](docs/learn/14-flight-logs.md), [17 · Surveys](docs/learn/17-survey.md), [18 · Precision landing](docs/learn/18-precision-landing.md), [19 · AI mission planner](docs/learn/19-ai-mission-planner.md), [20 · Crop-health maps](docs/learn/20-crop-health.md), [21 · Agile flight](docs/learn/21-trajectories.md), [22 · Offboard control + open-source to learn from](docs/learn/22-offboard-ardupilot.md), [23 · Companion computer](docs/learn/23-companion-computer.md), [24 · Kalman filter](docs/learn/24-kalman-filter.md), [25 · Vibration and filters](docs/learn/25-vibration-and-filters.md), [26 · Exploration](docs/learn/26-exploration.md), [27 · Voice commands](docs/learn/27-voice-commands.md), [28 · Digital twin and parameters](docs/learn/28-digital-twin.md), [29 · Terrain and scenery](docs/learn/29-terrain-and-scenery.md), [30 · Pre-flight and hardware checks](docs/learn/30-preflight-and-hardware-checks.md), [31 · Over or around](docs/learn/31-flying-over.md), [32 · Real-world vision models](docs/learn/32-real-world-vision.md). Ideas for real hardware, waiting for a decision: [docs/discuss-later.md](docs/discuss-later.md). Analyse a log from the terminal: `.venv/bin/python -m backend.logdoctor.analyze path/to/log.BIN`.
 
 ## Tests
 ```bash
@@ -157,6 +162,8 @@ DRONELAB_SITL=1 .venv/bin/pytest -q backend/tests/test_sitl.py backend/tests/tes
 .venv/bin/python -m backend.cli hover --alt 2     # take off and hover at 2 m, with a text plot
 .venv/bin/python -m backend.cli mission --scenario box_canyon --planner astar
 .venv/bin/python -m backend.cli presets           # drone presets
+.venv/bin/python -m backend.vision.photogrammetry             # simulated survey -> COLMAP -> graded map
+.venv/bin/python -m backend.vision.photogrammetry --photos DIR  # your own photos -> point cloud (.ply)
 ```
 
 ## Uninstall
@@ -169,8 +176,9 @@ backend/autonomy/   missions, planners (A*, potential field, lidar), formation, 
 backend/sitl/       ArduPilot SITL: launch, MAVLink flight, panel bridge, offboard trajectories, fault lab, QGroundControl
 backend/ai/         Ollama client, prompts, schema validation, assistant, AI mission planner
 backend/logdoctor/  ArduPilot log reader, engineer's checks, LLM debrief
+backend/vision/     ray-cast camera, Depth Anything (ONNX), COLMAP photogrammetry
 backend/experiments/ the Lab experiments          backend/games/  rings race
-frontend/src/       React + Three.js UI           docs/learn/     28 lessons
+frontend/src/       React + Three.js UI           docs/learn/     32 lessons
 backend/companion/  companion-computer process (camera + lidar perception -> MAVLink)
 docs/PRD.md         the spec it was built to      PROGRESS.md     build log, measurements, what didn't work
 ```

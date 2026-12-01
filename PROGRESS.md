@@ -667,3 +667,11 @@ Reviewed the app as a beginner would (a full Fly-view session over the WebSocket
 - Measured: building -> 8 m outside: over at 4.8 m, arrived 24 s; door case stays around; forest past fence: over 1.7 kJ vs around 2.3 kJ.
 - Found: flat map marked walls free when scanned from above; 2D crash check; margin cells treated as unknown-top walls (sealed every crossing); over/around flip-flop (hysteresis 15 %).
 - Not checked in a browser: the click itself (headless synthetic click didn't reach R3F); covered by the live pytest.
+
+## 📷 Real-world vision models (2026-12-01, user-approved: "do Depth Anything + pycolmap")
+- New optional deps: pycolmap 4.2.1 (one wheel); onnxruntime 1.32.0 was already there (faster-whisper). Model: onnx-community/depth-anything-v2-small fp32 (99 MB, Apache-2.0, pinned revision) in data/models/ (gitignored). No GPU, no sudo.
+- backend/vision/ (render, depth, photogrammetry) + Lab 14 depth_camera + Lab 15 photogrammetry + 📷 your-own-photo panel + lesson 32 + test_vision.py (11).
+- Measured: Depth Anything 0.1-0.3 s / frame on CPU, ~320-430 MB. 24 random views: AbsRel 2.6 % / 4.1 % (building / forest) scaled with truth, 6.4 % / 4.8 % scaled from the ground; refused 9 of 24 views, all with something ≤ 2.3 m away. Brake: stopped 1.4 m from the obstacle; a LEVEL camera never braked (calibrates on far ground; said 1.7 m at 0.6 m).
+- COLMAP, 50 photos 640×480, 40 m: 50/50 placed, ~31 k points, GPS tags 1.98 m -> placed 0.42 m, heights 0.40 m (bias -0.36 m = mean GPS height error); RTK 0.01 / 0.04 m; self-calibrated focal 456.3 vs 457.0 px; low overlap 50 % / 30 % -> half the area unmapped. ~60 s, 470 MB.
+- What went wrong first: thin room walls textured as tree bark; plain trimmed least squares for the ground scale was dragged by walls (-> RANSAC); with no ground in view it still returned a scale (-> "under the ground" check); linear depth colours were mostly dark blue (-> log scale); the all-experiments test allows ≤ 4 params (overlap sliders -> one choice).
+- Checked in the browser: both experiments' plots and the photo upload (synthetic picture via DataTransfer).

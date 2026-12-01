@@ -122,7 +122,13 @@ def test_wind_pushes_downwind():
 
 
 @pytest.mark.parametrize("exp_id", list(EXPERIMENTS))
-def test_every_experiment_runs_and_its_plots_use_real_channels(exp_id):
+def test_every_experiment_runs_and_its_plots_use_real_channels(exp_id, tmp_path, monkeypatch):
+    from backend.sim import terrain as terrain_mod
+    from backend.vision import depth, photogrammetry
+    optional = {"depth_camera": depth.available, "photogrammetry": photogrammetry.available}
+    if exp_id in optional and not optional[exp_id]()[0]:
+        pytest.skip(optional[exp_id]()[1])
+    monkeypatch.setattr(terrain_mod, "TERRAIN_DIR", tmp_path)  # photogrammetry saves its map as a terrain
     exp = EXPERIMENTS[exp_id]
     r = exp.run({}, 0)
     assert r.summary and r.try_next and r.plots
@@ -188,7 +194,7 @@ def client(tmp_path, monkeypatch):
 
 def test_api_lab_flow(client):
     exps = client.get("/api/experiments").json()
-    assert [e["number"] for e in exps] == list(range(1, 14))
+    assert [e["number"] for e in exps] == list(range(1, 16))
     res = client.post("/api/experiments/pid_tuning/run", json={"params": {"kp": 25}}).json()
     assert res["metrics"]["oscillations"] >= 3 and res["plots"]
     bad = client.post("/api/experiments/pid_tuning/run", json={"params": {"kp": 999}})

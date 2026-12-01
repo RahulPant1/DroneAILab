@@ -42,6 +42,7 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
     extra.planned_route.forEach(([x, y]) => { xs.push(x); ys.push(y); });
     (extra.gates ?? []).forEach(([x, y, , r]) => { xs.push(x - r, x + r); ys.push(y - r, y + r); });
     extra.waypoints.forEach(([x, y]) => { xs.push(x); ys.push(y); });
+    (extra.tags ?? []).forEach(([x, y]) => { xs.push(x); ys.push(y); });
     extra.obstacles.forEach((o) => { xs.push(o.x_min, o.x_max); ys.push(o.y_min, o.y_max); });
     (extra.fields ?? []).flat().forEach(([x, y]) => { xs.push(x); ys.push(y); });
     if (extra.window) {
@@ -95,6 +96,7 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
           </g>
         ))}
         {estPath && <polyline points={estPath} className="map-flown map-estimate" />}
+        {(extra.tags ?? []).map(([x, y], i) => <circle key={`t${i}`} cx={x} cy={-y} r={Math.max(0.3, span * 0.005)} className="map-tag" />)}
         {extra.obstacles.map((o, i) => (
           <g key={i}>
             <rect x={o.x_min - z} y={-(o.y_max + z)} width={o.x_max - o.x_min + 2 * z} height={o.y_max - o.y_min + 2 * z}

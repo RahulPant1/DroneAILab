@@ -72,14 +72,17 @@ export interface MapExtra {
   window?: [number, number, number, number]; // x0, x1, y0, y1: zoom the map to this area
   first_index?: number; // draw the paths from this sample on (e.g. only near the pad)
   gates?: [number, number, number, number, number][]; // race rings: x, y, heading (deg), radius, passed (1/0)
+  tags?: [number, number][]; // photogrammetry: each photo's GPS tag
 }
 
 /** A strip of pictures (e.g. the down camera on the way down). */
 export interface ImagesExtra {
   frames: {
-    alt_m: number; t_s: number; image: string; w: number; h: number;
-    detection: { box: [number, number, number, number]; pixels: number } | null;
-    colormap?: 'ndvi'; // bytes = NDVI × 255 (crop-health map)
+    alt_m?: number; t_s?: number; image: string; w: number; h: number;
+    detection?: { box: [number, number, number, number]; pixels: number } | null;
+    // ndvi = NDVI × 255 (crop-health map); rgb = 3 bytes per pixel; depth = 255 near .. 1 far, 0 sky;
+    // height = 1 low .. 255 high, 0 no data; diff = 128 right, above too high, below too low, 0 no data
+    colormap?: 'ndvi' | 'rgb' | 'depth' | 'height' | 'diff';
     marks?: import('./ndvi').Mark[];
     caption?: string;
   }[];

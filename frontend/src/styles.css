@@ -367,6 +367,7 @@ ul.timeline li.mode { color: #4cc9f0; }
 .map-photo { fill: rgba(76, 201, 240, 0.07); stroke: rgba(76, 201, 240, 0.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .map-gap { fill: #ef476f; }
 .map-gap-key { color: #ef476f; }
+.map-tag { fill: #f4a261; opacity: 0.85; }
 .map-gate line { stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .map-gate.ok line { stroke: #06d6a0; }
 .map-gate.missed line { stroke: #ef476f; }
@@ -384,6 +385,8 @@ ul.timeline li.mode { color: #4cc9f0; }
 .sw.est { background: #ffd166; }
 .sw.photo { background: rgba(76, 201, 240, 0.35); }
 .cam-strip { display: flex; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+.cam-frame { margin: 0; }
+.images-wide { grid-column: 1 / -1; }
 .cam-frame canvas { image-rendering: pixelated; border-radius: 4px; display: block; }
 .cam-frame figcaption { margin-top: 3px; }
 .sitl-plan { margin: 4px 0; }
@@ -466,3 +469,6 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .fix-first ol { margin: 4px 0 0 18px; padding: 0; }
 .preflight { margin: 12px 0; }
 .checks tr.info td { opacity: 0.85; }
+.photo-depth h3 { margin: 0 0 4px; }
+.photo-depth-pics { gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.photo-depth-pics canvas { border-radius: 6px; }

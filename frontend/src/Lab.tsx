@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { assistantStore, useAssistant } from './assistant';
 import { labApi, type ExperimentDef, type Params, type RunResult } from './lab';
+import PhotoDepth from './PhotoDepth';
 import RunView from './RunView';
 
 function defaults(exp: ExperimentDef): Params {
@@ -157,7 +158,10 @@ export default function Lab({ onLearn }: { onLearn: (slug: string) => void }) {
                 </label>
               </div>
               {error && <p className="error-text">{error}</p>}
+              {busy && exp.id === 'photogrammetry' && <p className="small muted">COLMAP takes about a minute on the CPU.</p>}
             </section>
+
+            {exp.id === 'depth_camera' && <PhotoDepth />}
 
             {result && (
               <>

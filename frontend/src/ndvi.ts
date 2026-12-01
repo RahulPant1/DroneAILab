@@ -45,3 +45,25 @@ export function drawNdvi(ctx: CanvasRenderingContext2D, image: string, w: number
     }
   }
 }
+
+export type RGB = [number, number, number];
+
+export function ramp(stops: [number, RGB][], v: number): RGB {
+  for (let i = 1; i < stops.length; i++) {
+    const [v1, c1] = stops[i];
+    if (v <= v1) {
+      const [v0, c0] = stops[i - 1];
+      const f = (v - v0) / (v1 - v0 || 1);
+      return [c0[0] + f * (c1[0] - c0[0]), c0[1] + f * (c1[1] - c0[1]), c0[2] + f * (c1[2] - c0[2])];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+/** Colour maps for byte images (0-1 in). */
+export const PALETTES: Record<string, (v: number) => RGB> = {
+  // far = deep blue, near = yellow / white (like most depth-map pictures)
+  depth: (v) => ramp([[0, [20, 24, 82]], [0.35, [64, 67, 170]], [0.6, [205, 70, 120]], [0.85, [250, 170, 50]], [1, [252, 250, 180]]], v),
+  height: (v) => ramp([[0, [30, 90, 50]], [0.4, [120, 160, 70]], [0.7, [190, 160, 100]], [1, [245, 240, 230]]], v),
+  diff: (v) => ramp([[0, [40, 80, 220]], [0.5, [235, 235, 235]], [1, [220, 50, 40]]], v),
+};

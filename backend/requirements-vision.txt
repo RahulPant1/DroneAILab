@@ -1,0 +1,7 @@
+# 📷 Real-world vision models (optional). Pinned 2026-12-01. CPU only; nothing here needs sudo or a GPU.
+# Install: uv pip install --python .venv/bin/python -r backend/requirements-vision.txt
+#          .venv/bin/python -m backend.vision.depth --download   (Depth Anything V2 small, ONNX, ~100 MB, Apache-2.0,
+#                                                                 into data/models/, pinned to one Hugging Face revision)
+# Without these, the rest of DroneLab works; Lab experiments 14 and 15 say what to install.
+onnxruntime==1.32.0  # runs Depth Anything (already here if the voice extras are installed: faster-whisper uses it)
+pycolmap==4.2.1      # COLMAP structure-from-motion (BSD); one wheel, no other dependencies

@@ -4,10 +4,12 @@ from .agile_flight import EXPERIMENT as AGILE
 from .attitude import EXPERIMENT as ATTITUDE
 from .base import Experiment, ExperimentError
 from .crop_health import EXPERIMENT as CROP_HEALTH
+from .depth_camera import EXPERIMENT as DEPTH_CAMERA
 from .estimators import EXPERIMENT as ESTIMATORS
 from .exploration import EXPERIMENT as EXPLORATION
 from .mass_thrust import EXPERIMENT as MASS_THRUST
 from .missions import EXPERIMENT as MISSIONS
+from .photogrammetry import EXPERIMENT as PHOTOGRAMMETRY
 from .pid_tuning import EXPERIMENT as PID_TUNING
 from .precision_landing import EXPERIMENT as PRECISION_LANDING
 from .sensor_noise import EXPERIMENT as SENSOR_NOISE
@@ -17,7 +19,7 @@ from .wind import EXPERIMENT as WIND
 
 EXPERIMENTS: dict[str, Experiment] = {
     e.id: e for e in (THRUST_TAKEOFF, MASS_THRUST, ATTITUDE, PID_TUNING, WIND, SENSOR_NOISE, MISSIONS, SURVEY, PRECISION_LANDING, CROP_HEALTH,
-                 AGILE, ESTIMATORS, EXPLORATION)
+                 AGILE, ESTIMATORS, EXPLORATION, DEPTH_CAMERA, PHOTOGRAMMETRY)
 }
 
 
