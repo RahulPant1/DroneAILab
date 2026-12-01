@@ -40,6 +40,7 @@ from .survey import CAMERA
 from .explore import FLY_ALT_M as EXPLORE_ALT_M
 from .explore import LOCAL_PLANNERS, LOCALISATION, WORLDS as EXPLORE_WORLDS
 from .explore import Explorer, World
+from backend.swarm import show as lightshow
 from backend.vision import flow as flowcam
 from backend.vision import places as placemem
 
@@ -109,6 +110,9 @@ class MissionSim(RealtimeSim):
         self.delivery: Delivery | None = None  # 📦 delivery missions (games/delivery.py), open world only
         self._rtl_travel = False
         self._dl_step = 0
+        self.show: lightshow.Show | None = None  # ✨ a drone light show (swarm/show.py); runs beside your own drone
+        self._show_step = 0
+        self._show_paths_sent = -1
         self.coins_got: set[str] = set()  # 🪙 collected in this open world (kept across resets, like a game)
         self.coin_score = 0
         self._coins_version = 0
@@ -563,6 +567,45 @@ class MissionSim(RealtimeSim):
             self.pilot.message = msg
             self.notices.append(msg)
         return sp
+
+    # ---- ✨ light show (swarm/show.py) ----
+
+    def start_show(self, action: str, n=20, method: str = "hungarian", program=None) -> str:
+        if action == "stop":
+            self.show = None
+            return "✨ Show stopped."
+        if action != "start":
+            raise ValueError("Light show: start or stop.")
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            raise ValueError("The number of drones must be a whole number.") from None
+        if not 2 <= n <= lightshow.MAX_DRONES:
+            raise ValueError(f"Between 2 and {lightshow.MAX_DRONES} drones.")
+        if method not in lightshow.METHODS:
+            raise ValueError(f"Unknown method '{method}'.")
+        pics = lightshow.build_program(list(program or [{"kind": "heart"}]), n)
+        self.show = lightshow.Show(n, pics, method, seed=self.seed)
+        self._show_step, self._show_paths_sent = 0, -1
+        worst = min(m.closest_planned_m for m in self.show.moves[1:-1]) if len(self.show.moves) > 2 else None
+        warn = ""
+        if worst is not None and worst < 2 * lightshow.COLLIDE_M:
+            warn = (f" ⚠ The plan already brings two drones {worst:.2f} m apart (their propellers touch at "
+                    f"{lightshow.COLLIDE_M:g} m): watch for collisions!")
+        return (f"✨ Light show: {n} drones, {len(pics)} picture{'s' if len(pics) > 1 else ''} "
+                f"({', '.join(p.name for p in pics)}), {lightshow.METHODS[method].split(':')[0].lower()} assignment, "
+                f"{self.show.total_s:.0f} s.{warn} Look east!")
+
+    def _show_snapshot(self) -> dict | None:
+        sh = self.show
+        if sh is None:
+            return None
+        out = sh.snapshot()
+        if out["scene_index"] == self._show_paths_sent:
+            out["paths"] = None  # the plan lines only when the picture changes
+        else:
+            self._show_paths_sent = out["scene_index"]
+        return out
 
     # ---- 📦 deliveries (games/delivery.py) ----
 
@@ -1031,6 +1074,11 @@ class MissionSim(RealtimeSim):
     # ---- every physics step ----
 
     def next_setpoint(self, dt_s: float) -> Setpoint:
+        if self.show is not None:
+            self._show_step += 1
+            if self._show_step % 10 == 0:  # the show drones fly at 50 Hz
+                for msg in self.show.step(dt_s * 10):
+                    self.notices.append(msg)
         if self.flow_nav is not None:
             self.flow_nav.before_step(self.sim)  # 👁 20 times a second: a picture, a match, an EKF update
             if self.loop_closer is not None and self.sim.step_count % 25 == 0:
@@ -1219,6 +1267,9 @@ class MissionSim(RealtimeSim):
                 text += (" 🗺 Note: lidar scan matching (SLAM) needs the Kalman filter, so it is paused: without GPS the "
                          "position will now drift. Pick Kalman (EKF) again to bring it back.")
             return text
+        if cmd == "show":
+            return self.start_show(str(args.get("action", "start")), args.get("n", 20), str(args.get("method", "hungarian")),
+                                   args.get("program"))
         if cmd == "delivery":
             return self.start_delivery(str(args.get("action", "start")))
         if cmd == "travel":
@@ -1270,6 +1321,7 @@ class MissionSim(RealtimeSim):
         snap["flow"] = self._flow_snapshot()
         snap["loop"] = self._loop_snapshot()
         b = self.sim.battery
+        snap["show"] = self._show_snapshot()
         snap["delivery"] = self.delivery.snapshot(100.0 * b.soc if b else None) if self.delivery else None
         snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
         if self.openworld:

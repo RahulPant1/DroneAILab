@@ -281,17 +281,39 @@ function FarHills() {
   );
 }
 
-/** A gradient sky dome (drawn from code: no textures). */
-function SkyDome() {
+/** Stars for the night sky (a light show): points on a big dome around the camera. */
+function Stars() {
+  const geom = useMemo(() => {
+    const r = rng(9), pts: number[] = [];
+    for (let i = 0; i < 900; i++) {
+      const a = r() * Math.PI * 2, e = Math.asin(0.05 + 0.95 * r());
+      pts.push(Math.cos(a) * Math.cos(e) * 1400, Math.sin(e) * 1400, Math.sin(a) * Math.cos(e) * 1400);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    return g;
+  }, []);
+  const ref = useRef<THREE.Points>(null!);
+  useFrame(({ camera }) => ref.current.position.copy(camera.position));
+  return (
+    <points ref={ref} geometry={geom} frustumCulled={false} renderOrder={-1}>
+      <pointsMaterial color="#dfe8ff" size={1.6} sizeAttenuation={false} fog={false} depthWrite={false} />
+    </points>
+  );
+}
+
+/** A gradient sky dome (drawn from code: no textures). At night (a light show) it's dark blue. */
+function SkyDome({ night = false }: { night?: boolean }) {
   const mat = useMemo(() => new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color('#3f7fc6') }, horizon: { value: new THREE.Color('#cfe3f2') }, sun: { value: SUN_DIR } },
+    uniforms: { top: { value: new THREE.Color(night ? '#02040c' : '#3f7fc6') }, horizon: { value: new THREE.Color(night ? '#101a33' : '#cfe3f2') },
+      sun: { value: night ? new THREE.Vector3(0, -1, 0) : SUN_DIR } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sun; varying vec3 vDir;
       void main(){ float h = max(vDir.y, 0.0); vec3 c = mix(horizon, top, pow(h, 0.55));
         float s = max(dot(normalize(vDir), sun), 0.0); c += vec3(1.0,0.95,0.8) * (pow(s, 400.0) * 1.5 + pow(s, 12.0) * 0.15);
         if (vDir.y < 0.0) c = horizon; gl_FragColor = vec4(c, 1.0); }`,
-  }), []);
+  }), [night]);
   const ref = useRef<THREE.Mesh>(null!);
   useFrame(({ camera }) => ref.current.position.copy(camera.position)); // always around the camera
   return (
@@ -302,7 +324,7 @@ function SkyDome() {
 }
 
 /** The sun: a light whose shadow box follows the drone, so its shadow is sharp wherever it flies. */
-function Sun() {
+function Sun({ night = false }: { night?: boolean }) {
   const light = useRef<THREE.DirectionalLight>(null!);
   const { scene } = useThree();
   useEffect(() => {
@@ -334,12 +356,12 @@ function Sun() {
         }
       });
   });
-  return <directionalLight ref={light} castShadow intensity={2.4} color="#fff4e0" />;
+  return <directionalLight ref={light} castShadow intensity={night ? 0.25 : 2.4} color={night ? '#9fb3ff' : '#fff4e0'} />;
 }
 
 /** The realistic world (sky, fog, ground, trees, sun) for scenery 'real'; terrain is drawn in both modes. */
 export default function World() {
-  const { scenery, terrain, openworld } = useSimUi();
+  const { scenery, terrain, openworld, showOn: night } = useSimUi();
   const grass = useMemo(makeGrass, []);
   useEffect(() => () => grass.dispose(), [grass]);
   const heights = useHeights(terrain);
@@ -349,10 +371,11 @@ export default function World() {
     <>
       {real && (
         <>
-          <fog attach="fog" args={openworld ? ['#cfe3f2', 150, 700] : ['#cfe3f2', 120, 900]} />
-          <hemisphereLight args={['#cfe3f2', '#4a5a30', 0.9]} />
-          <Sun />
-          <SkyDome />
+          <fog attach="fog" args={night ? ['#101a33', 80, 600] : openworld ? ['#cfe3f2', 150, 700] : ['#cfe3f2', 120, 900]} />
+          <hemisphereLight args={night ? ['#2a3a66', '#0a0f1a', 0.35] : ['#cfe3f2', '#4a5a30', 0.9]} />
+          <Sun night={night} />
+          <SkyDome night={night} />
+          {night && <Stars />}
         </>
       )}
       <group rotation={[-Math.PI / 2, 0, 0]}>

@@ -54,6 +54,7 @@ export interface SimState {
   loop: LoopStatus | null; // 🔁 loop closure (null = off)
   travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
   delivery: DeliveryStatus | null; // 📦 delivery missions (null = off)
+  show: ShowStatus | null; // ✨ a drone light show (null = none)
   coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
@@ -407,6 +408,25 @@ export interface FlowStatus {
   h?: number;
 }
 
+/** ✨ A drone light show (backend/swarm/show.py). */
+export interface ShowStatus {
+  n: number;
+  method: 'hungarian' | 'greedy' | 'random';
+  t_s: number;
+  total_s: number;
+  scene: string;
+  scene_index: number;
+  scenes: string[];
+  done: boolean;
+  pos: [number, number, number][];
+  colours: string[];
+  crashed: number[];
+  collisions: number;
+  min_sep_m: number | null;
+  planned_min_m: number;
+  paths: number[][] | null; // [x0,y0,z0,x1,y1,z1] per drone, only when the picture changes
+}
+
 /** 📦 Deliveries (backend/games/delivery.py). */
 export interface DeliveryPlace { id: string; name: string; x_m: number; y_m: number; kind: 'depot' | 'landmark' | 'village' }
 export interface DeliveryInfo {
@@ -517,7 +537,10 @@ class SimConnection {
   openworld: OpenWorldInfo | null = null; // 🌍 the endless countryside (null = off)
   loopPath: [number, number][] = []; // 🔁 the remembered path (kept between the frames that carry it)
   coinsGot: Set<string> = new Set();
-  delivery: DeliveryInfo | null = null; // 📦 pads and no-fly zones (sent once) // 🪙 collected coins (ids), kept between the frames that carry the list
+  delivery: DeliveryInfo | null = null; // 📦 pads and no-fly zones (sent once)
+  showOn = false; // ✨ a light show is on: the world turns to night
+  showPaths: number[][] = []; // the current move's plan lines (kept between the frames that carry them)
+  showViewPending = false; // set when a show starts: the camera moves to the spectators' spot // 🪙 collected coins (ids), kept between the frames that carry the list
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
@@ -551,6 +574,12 @@ class SimConnection {
       if (msg.type === 'state') {
         this.latest = msg as SimState;
         if (msg.coins?.got) this.coinsGot = new Set(msg.coins.got as string[]);
+        if (msg.show?.paths) this.showPaths = msg.show.paths;
+        if (!!msg.show !== this.showOn) {
+          this.showOn = !!msg.show;
+          if (this.showOn) this.showViewPending = true;
+          this.bump();
+        }
         if (!msg.loop) this.loopPath = [];
         else if (msg.loop.path) this.loopPath = msg.loop.path;
         if (msg.cropmaps) {

@@ -6,6 +6,7 @@ import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
 import FlowView from './FlowView';
 import NavHud from './NavHud';
+import ShowPanel from './ShowPanel';
 import SpeedPicker from './Speed';
 import { RaceHud } from './RaceView';
 import Scene from './Scene';
@@ -55,8 +56,13 @@ export default function Play({ armLength }: { armLength: number }) {
   const places = useTerrains().filter((p) => p.downloaded);
   const v = useVoice();
   const [cam, setCam] = useState<'behind' | 'free'>('behind');
-  const [scenesOpen, setScenesOpen] = useState(false); // 🌍 in the open world the scene cards fold away (room for the map)
-  const showScenes = !openworld || scenesOpen;
+  const [scenesOpen, setScenesOpen] = useState(false);
+  const [showOpen, setShowOpen] = useState(false); // ✨ the light-show builder
+  const showing = !!s?.show && !s.show.done;
+  useEffect(() => {
+    if (showing) setCam('free'); // the spectators' view (ShowView puts the camera at home, looking east)
+  }, [showing]); // 🌍 in the open world the scene cards fold away (room for the map)
+  const showScenes = (!openworld && !(s?.show && !s.show.done)) || scenesOpen;
   const flying = !!s && (s.mode === 'takeoff' || s.mode === 'hover' || s.mode === 'mission' || s.mode === 'precland' || (!!s.explore && (s.explore.phase === 'explore' || s.explore.phase === 'takeoff')) || !!s.agile);
   const where = race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
   const reply = v.busy || (v.reply ? v.reply.say : 'Press 🎙 and say “take off”!');
@@ -76,7 +82,7 @@ export default function Play({ armLength }: { armLength: number }) {
         <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
-        <NavHud />
+        {showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
         <FlowView />
         <CameraView />
 
@@ -109,12 +115,15 @@ export default function Play({ armLength }: { armLength: number }) {
           <button className="play-small" onClick={toggleFullscreen} title="Full screen (Esc to leave)">⛶ Full screen</button>
         </div>
 
-        {openworld && (
+        {(openworld || (!!s?.show && !s.show.done)) && (
           <button className="play-small play-scenes-toggle" onClick={() => setScenesOpen(!scenesOpen)}>
             🎬 Scenes {scenesOpen ? '▴' : '▾'}
           </button>
         )}
         {showScenes && <div className={`play-scenes ${openworld ? 'folded' : ''}`}>
+          <button className="play-card" disabled={v.offline} onClick={() => { setShowOpen(true); setScenesOpen(false); }}>
+            <span className="play-card-icon">✨</span>Light show
+          </button>
           <FriendsCard disabled={v.offline} count={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'} />
           {[...SCENES, ...places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], run: () => sim.send('terrain', { id: p.id }) }))].map((sc) => (
             <button key={sc.id} className="play-card" disabled={v.offline} onClick={() => { sc.run(); setScenesOpen(false); }}>

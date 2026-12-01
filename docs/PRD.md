@@ -248,7 +248,7 @@ Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "
 - 🛰 Optical flow on ArduPilot SITL: SIM_FLOW_ENABLE + EK3_SRC1_VELXY = 5, same no-GPS hover / square as Lab 16;
   compare with ours, try FLOW_FXSCALER.
 - 🌙 Night, fog and rain: camera navigation and depth models degrade; when sensors fail.
-- 🐝 Swarm light show: the friends fly to the points of a drawn shape without colliding (assignment + paths).
+- 🐝 Swarm light show: DONE 2026-12-01 (lesson 37, Lab 18).
 - 🎯 Following a moving target: chase a walker or a car on the open world's roads with the camera (tracking, prediction).
 - 🎛 MPC controller: a controller that plans ahead, compared with the PID cascade at 12 m/s corners (maths only).
 - 🗺 Plan round instead of over: A* over the open world's map, energy of "fly over" vs "go round" (links lessons 31/34).

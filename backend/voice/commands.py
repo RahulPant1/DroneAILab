@@ -63,6 +63,7 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "lidar": ("lidar on or off (on)", False),
     "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
     "delivery": ("delivery game: do = start / accept / decline / go (fly to where the parcel is or goes)", False),
+    "show": ("drone light show: on = start one (hearts, stars, a smiley), off = stop it", False),
     "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
     "sensors": ("realistic noisy sensors on or off (on)", False),
     "reset": ("put the drone back on the ground at the start", True),
@@ -169,6 +170,10 @@ QUICK = [
     (re.compile(r"^(?:lidar|laser) (on|off)$|^turn (on|off) (?:the )?(?:lidar|laser)$"),
      lambda m: {"action": "lidar", "on": (m.group(1) or m.group(2)) == "on"}),
     (re.compile(r"^(?:no wind|calm|wind off|stop the wind|turn off (?:the )?wind)$"), lambda m: {"action": "wind", "speed_m_s": 0.0}),
+    # ✨ light show
+    (re.compile(r"^(?:start |do |play |put on |show me )?(?:a |the |1 )?(?:light|drone|lights) show$"),
+     lambda m: {"action": "show", "on": True}),
+    (re.compile(r"^(?:stop|end|cancel) (?:the |a )?(?:light |drone )?show$"), lambda m: {"action": "show", "on": False}),
     # 📦 delivery game
     (re.compile(r"^(?:start |play |do )?(?:deliveries|delivery|delivering|parcels)(?: game)?$|^(?:let s|lets) deliver(?: parcels)?$"),
      lambda m: {"action": "delivery", "do": "start"}),
@@ -422,6 +427,8 @@ def check(action: dict, ctx: dict) -> dict:
         a["from"] = action.get("from") if action.get("from") in COMPASS else "west"
     elif name in ("lidar", "sensors"):
         a["on"] = bool(action.get("on", True))
+    elif name == "show":
+        a["on"] = bool(action.get("on", True))
     elif name == "delivery":
         do = action.get("do")
         if do not in ("start", "accept", "decline", "go"):
@@ -491,6 +498,8 @@ def describe(a: dict) -> str:
     if n == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         return f"fly to {LANDMARK_BY_ID[a['place']].name} by itself"
+    if n == "show":
+        return "a light show: heart, star, smiley" if a["on"] else "stop the light show"
     if n == "delivery":
         return {"start": "start the delivery game", "accept": "accept the job", "decline": "decline the job",
                 "go": "fly to the parcel's pad by itself"}[a["do"]]
@@ -504,6 +513,11 @@ def to_messages(a: dict, session) -> list[dict]:
         return [{"cmd": n}]
     if n == "takeoff":
         return [{"cmd": "takeoff", "alt_m": a["height_m"]}]
+    if n == "show":
+        if not a["on"]:
+            return [{"cmd": "show", "action": "stop"}]
+        return [{"cmd": "show", "action": "start", "n": 25, "method": "hungarian",
+                 "program": [{"kind": "heart"}, {"kind": "star"}, {"kind": "smiley"}]}]
     if n == "delivery":
         if a["do"] != "go":
             return [{"cmd": "delivery", "action": a["do"]}]
@@ -585,6 +599,8 @@ def short_word(a: dict) -> str:
         return f"{a['level'].capitalize()} speed!"
     if n == "travel":
         return "On my way!"
+    if n == "show":
+        return "Showtime!" if a["on"] else "Show over!"
     if n == "delivery":
         return {"start": "Deliveries!", "accept": "Job accepted!", "decline": "Next job!", "go": "On my way!"}[a["do"]]
     if n == "formation":

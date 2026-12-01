@@ -537,3 +537,7 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .delivery-hold { height: 6px; background: #1b2333; border-radius: 3px; margin: 4px 0; overflow: hidden; }
 .delivery-hold div { height: 100%; background: #06d6a0; }
 .delivery-warn { color: #fff; background: #ef476f; border-radius: 6px; padding: 3px 8px; margin-top: 4px; font-weight: 700; }
+.show-panel { max-width: 330px; }
+.show-items { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+.show-word { width: 80px; font-size: 13px; }
+.show-draw canvas { display: block; border: 1px solid #3a4a66; border-radius: 6px; touch-action: none; cursor: crosshair; margin: 4px 0; }
