@@ -202,3 +202,16 @@ def test_warmup_endpoint_reads_the_instructions_once(monkeypatch):
 
             time.sleep(0.02)
     assert seen and seen[0]["messages"][0]["content"].rstrip().endswith("wingmen")  # what changes is LAST in the prompt
+
+
+def test_add_and_remove_a_friend_by_voice():
+    from backend.voice.commands import VoiceError, check, quick_parse
+    assert quick_parse("add a friend") == [{"action": "formation", "change": 1}]
+    assert quick_parse("remove a friend") == [{"action": "formation", "change": -1}]
+    assert quick_parse("send the friends home") == [{"action": "formation", "count": 0}]
+    ctx = {"flying": True, "wingmen": 2, "shape": "line", "scene": "empty playground", "course": None, "race": None}
+    assert check({"action": "formation", "change": 1}, ctx) == {"action": "formation", "count": 3, "shape": "line"}
+    assert check({"action": "formation", "change": -1}, ctx)["count"] == 1
+    for n, change in ((4, 1), (0, -1)):
+        with pytest.raises(VoiceError):
+            check({"action": "formation", "change": change}, {**ctx, "wingmen": n})

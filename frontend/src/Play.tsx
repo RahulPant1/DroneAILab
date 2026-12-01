@@ -19,14 +19,27 @@ const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
   { id: 'explore', icon: '🏠', label: 'Explore a house', run: () => sim.send('explore', { world: 'rooms', local: 'dwa', localisation: 'gps', movers: true }) },
   { id: 'forest', icon: '🌲', label: 'Explore a forest', run: () => sim.send('explore', { world: 'forest', local: 'dwa', localisation: 'gps', movers: false }) },
   { id: 'hills', icon: '🏔', label: 'Hills', run: () => sim.send('terrain', { id: 'hills' }) },
-  { id: 'friends', icon: '🦆', label: 'Bring friends', run: () => sim.send('formation', { count: 3, shape: 'v', spacing_m: 1.5, avoid: true }) },
 ];
 
 // The keys, and what to say for the same thing (one word is enough; add a number for metres: "left 3")
 const CHEATS: [string, string][] = [
   ['T', 'take off'], ['W ↑', 'forward'], ['S ↓', 'back'], ['A ←', 'left'], ['D →', 'right'], ['R', 'up'], ['F', 'down'],
-  ['Q', 'turn left'], ['E', 'turn right'], ['H', 'stop'], ['L', 'land'], ['', 'much higher'], ['', 'go to 20 metres'], ['', 'come home'], ['', 'turn around'],
+  ['Q', 'turn left'], ['E', 'turn right'], ['H', 'stop'], ['L', 'land'], ['', 'much higher'], ['', 'go to 20 metres'], ['', 'come home'], ['', 'add a friend'], ['', 'turn around'],
 ];
+
+/** 🦆 Friends (wingmen) that fly with you: − sends one home, + brings one more (0 to 4). */
+function FriendsCard({ disabled, count, shape }: { disabled: boolean; count: number; shape: string }) {
+  const set = (n: number) => sim.send('formation', { count: n, shape, spacing_m: 1.5, avoid: true });
+  return (
+    <div className="play-card play-friends" title="Friends fly with you in a V and dodge each other. Or say “add a friend” / “remove a friend”.">
+      <span className="play-card-icon">🦆</span>
+      <span className="play-friends-label">Friends</span>
+      <button disabled={disabled || count <= 0} onClick={() => set(count - 1)} title="Send one friend home">−</button>
+      <b className="play-friends-n">{count}</b>
+      <button disabled={disabled || count >= 4} onClick={() => set(count + 1)} title="Bring one more friend (4 at most)">+</button>
+    </div>
+  );
+}
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
@@ -99,6 +112,7 @@ export default function Play({ armLength }: { armLength: number }) {
           </button>
         )}
         {showScenes && <div className={`play-scenes ${openworld ? 'folded' : ''}`}>
+          <FriendsCard disabled={v.offline} count={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'} />
           {[...SCENES, ...places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], run: () => sim.send('terrain', { id: p.id }) }))].map((sc) => (
             <button key={sc.id} className="play-card" disabled={v.offline} onClick={() => { sc.run(); setScenesOpen(false); }}>
               <span className="play-card-icon">{sc.icon}</span>

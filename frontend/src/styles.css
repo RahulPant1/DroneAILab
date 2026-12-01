@@ -519,3 +519,8 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .map-estimate-alt { stroke: #ef476f !important; opacity: 0.7; }
 .sw.est.alt { background: #ef476f; }
 .sw.tag { background: #f4a261; border-radius: 50%; }
+.play-friends { cursor: default; }
+.play-friends-label { flex: 1; }
+.play-friends button { font-size: 20px; width: 34px; height: 34px; padding: 0; border-radius: 10px; background: #2a5fa8; border: 1px solid #4cc9f0; }
+.play-friends button:disabled { opacity: 0.35; }
+.play-friends-n { min-width: 18px; text-align: center; font-size: 19px; }

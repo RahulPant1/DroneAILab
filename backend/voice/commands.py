@@ -99,6 +99,7 @@ def context(session) -> dict:
         "lidar": bool(session.lidar_on),
         "sensors": bool(session.sim.estimator is not None),
         "wingmen": session.formation.count,
+        "shape": session.formation.shape,
     }
 
 
@@ -156,6 +157,15 @@ QUICK = [
     (re.compile(r"^(?:lidar|laser) (on|off)$|^turn (on|off) (?:the )?(?:lidar|laser)$"),
      lambda m: {"action": "lidar", "on": (m.group(1) or m.group(2)) == "on"}),
     (re.compile(r"^(?:no wind|calm|wind off|stop the wind|turn off (?:the )?wind)$"), lambda m: {"action": "wind", "speed_m_s": 0.0}),
+    # 🦆 friends (wingmen): one more / one fewer / none, relative to how many are flying now
+    (re.compile(r"^(?:add|bring|call|get)(?: me)? (?:a|one|another|1)(?: more)? (?:friend|wingman|drone|buddy)$"
+                r"|^(?:more|another) (?:friend|friends|wingman|wingmen)$"),
+     lambda m: {"action": "formation", "change": 1}),
+    (re.compile(r"^(?:remove|send away|send home|lose|drop)(?: a| one| 1)? (?:friend|wingman|drone|buddy)$"
+                r"|^(?:(?:one|1) )?(?:less|fewer) (?:friend|friends|wingman|wingmen)$|^send (?:a |1 |one )?(?:friend|wingman) (?:home|away)$"),
+     lambda m: {"action": "formation", "change": -1}),
+    (re.compile(r"^(?:no (?:more )?(?:friends|wingmen)|(?:send|send all) (?:the )?(?:friends|wingmen) (?:home|away)|bye friends)$"),
+     lambda m: {"action": "formation", "count": 0}),
 ]
 CONFIRM_RE = re.compile(r"^(?:yes|yeah|yep|go|go go|go ahead|do it|confirm|start|start it|fly|lets go|let s go|ok go)$")
 CANCEL_RE = re.compile(r"^(?:no|nope|cancel|never mind|forget it|don t)$")
@@ -352,6 +362,14 @@ def check(action: dict, ctx: dict) -> dict:
     elif name == "race_autopilot":
         a["method"] = action.get("method") if action.get("method") in AGILE_NAMES else "geometric"
     elif name == "formation":
+        if "change" in action:  # "add a friend" / "remove a friend": relative to how many fly now
+            now = int(ctx.get("wingmen", 0))
+            want = now + (1 if action["change"] > 0 else -1)
+            if want > 4:
+                raise VoiceError("That's all the friends there are: four is the most.")
+            if want < 0:
+                raise VoiceError("There are no friends flying to send home.")
+            action = {**action, "count": want, "shape": action.get("shape") or ctx.get("shape") or "v"}
         a["count"] = int(_clamp(action.get("count", 2), 0, 4, "the number of wingmen"))
         a["shape"] = action.get("shape") if action.get("shape") in SHAPE_NAMES else "v"
     elif name == "explore":
@@ -397,7 +415,8 @@ def describe(a: dict) -> str:
     if n == "race_autopilot":
         return f"fly the race on autopilot ({AGILE_NAMES[a['method']]})"
     if n == "formation":
-        return f"{a['count']} wingmen in a {SHAPE_NAMES[a['shape']]}" if a["count"] else "send the wingmen home"
+        return (f"{a['count']} friend{'s' if a['count'] != 1 else ''} in a {SHAPE_NAMES[a['shape']]}" if a["count"]
+                else "send the friends home")
     if n == "explore":
         return (f"explore {EXPLORE_WORLDS[a['world']].title}, {LOCALISATION[a['localisation']]}"
                 + (", with someone walking around" if a["movers"] else ""))
@@ -515,6 +534,8 @@ def _after(a: dict, ctx: dict) -> dict:
         c.update(scene="exploration world", course=f"explore_{a['world']}", race=None, flying=True)
     elif n in ("mission", "race_autopilot", "farm_plan"):
         c["flying"] = True
+    elif n == "formation":
+        c.update(wingmen=a["count"], shape=a["shape"])
     return c
 
 
