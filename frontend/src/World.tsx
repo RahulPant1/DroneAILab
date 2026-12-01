@@ -6,6 +6,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import OpenWorld from './OpenWorld';
 import { sim, useSimUi, type TerrainInfo } from './sim';
 
 const SUN_DIR = new THREE.Vector3(0.45, 0.8, 0.35).normalize(); // three.js frame (y up): high, from the south-east
@@ -67,6 +68,14 @@ function useHeights(t: TerrainInfo | null) {
   }, [t]);
 }
 
+/** The drone's (x, y) snapped to `step` metres: things that follow the drone jump by whole texture tiles, so the
+ *  pattern stays fixed to the ground instead of sliding along with the drone. */
+function snappedDrone(step: number): [number, number] {
+  const p = sim.latest?.pos_m ?? [0, 0, 0];
+  return [Math.round(p[0] / step) * step, Math.round(p[1] / step) * step];
+}
+
+/** Endless grass: a big plane that follows the drone (in whole 6 m tiles), so the ground never ends. */
 function Ground({ grass, below }: { grass: THREE.Texture; below: number }) {
   const tex = useMemo(() => {
     const t = grass.clone();
@@ -74,8 +83,13 @@ function Ground({ grass, below }: { grass: THREE.Texture; below: number }) {
     t.needsUpdate = true;
     return t;
   }, [grass]);
+  const ref = useRef<THREE.Mesh>(null!);
+  useFrame(() => {
+    const [x, y] = snappedDrone(6);
+    ref.current.position.set(x, y, below);
+  });
   return (
-    <mesh position={[0, 0, below]} receiveShadow userData={{ noShadow: true }}>
+    <mesh ref={ref} position={[0, 0, below]} receiveShadow userData={{ noShadow: true }}>
       <planeGeometry args={[1600, 1600]} />
       <meshStandardMaterial map={tex} roughness={1} />
     </mesh>
@@ -241,7 +255,7 @@ function Trees({ ground, avoid }: { ground: (x: number, y: number) => number; av
   );
 }
 
-/** Low rolling hills on the horizon, faded by the fog. */
+/** Low rolling hills on the horizon, faded by the fog. They travel with the drone: always on the horizon. */
 function FarHills() {
   const hills = useMemo(() => {
     const r = rng(3);
@@ -250,8 +264,13 @@ function FarHills() {
       return { x: Math.cos(a) * d, y: Math.sin(a) * d, w: 120 + r() * 160, h: 25 + r() * 45 };
     });
   }, []);
+  const ref = useRef<THREE.Group>(null!);
+  useFrame(() => {
+    const [x, y] = snappedDrone(1);
+    ref.current.position.set(x, y, 0);
+  });
   return (
-    <group userData={{ noShadow: true }}>
+    <group ref={ref} userData={{ noShadow: true }}>
       {hills.map((h, i) => (
         <mesh key={i} position={[h.x, h.y, -2]} scale={[h.w, h.w * 0.7, h.h]} userData={{ noShadow: true }}>
           <sphereGeometry args={[1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
@@ -320,7 +339,7 @@ function Sun() {
 
 /** The realistic world (sky, fog, ground, trees, sun) for scenery 'real'; terrain is drawn in both modes. */
 export default function World() {
-  const { scenery, terrain } = useSimUi();
+  const { scenery, terrain, openworld } = useSimUi();
   const grass = useMemo(makeGrass, []);
   useEffect(() => () => grass.dispose(), [grass]);
   const heights = useHeights(terrain);
@@ -330,7 +349,7 @@ export default function World() {
     <>
       {real && (
         <>
-          <fog attach="fog" args={['#cfe3f2', 120, 900]} />
+          <fog attach="fog" args={openworld ? ['#cfe3f2', 150, 700] : ['#cfe3f2', 120, 900]} />
           <hemisphereLight args={['#cfe3f2', '#4a5a30', 0.9]} />
           <Sun />
           <SkyDome />
@@ -338,9 +357,10 @@ export default function World() {
       )}
       <group rotation={[-Math.PI / 2, 0, 0]}>
         {terrain && <TerrainMesh t={terrain} grass={grass} />}
-        {real && !terrain && <Ground grass={grass} below={-0.01} />}
-        {real && <Trees ground={ground} avoid={terrain?.image ? terrain : null} />}
-        {real && <FarHills />}
+        {real && !terrain && <Ground grass={grass} below={openworld ? -0.05 : -0.01} />}
+        {real && !openworld && <Trees ground={ground} avoid={terrain?.image ? terrain : null} />}
+        {openworld && <OpenWorld info={openworld} />}
+        {real && !openworld && <FarHills />}
       </group>
     </>
   );

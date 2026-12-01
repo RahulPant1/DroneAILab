@@ -43,7 +43,8 @@ from .sensors import (ACCEL_NOISE_M_S2, BARO_EVERY_N_STEPS, BARO_NOISE_M, COMPAS
 
 GPS_HZ = 10.0
 GPS_SETTLE_S = 5.0  # same pre-arm rule as the complementary filter
-GATE_SIGMA = {"gps_pos": 5.0, "gps_vel": 5.0, "baro": 5.0, "compass": 3.0}  # EKF3: EK3_*_I_GATE / 100
+GATE_SIGMA = {"gps_pos": 5.0, "gps_vel": 5.0, "baro": 5.0, "compass": 3.0,  # EKF3: EK3_*_I_GATE / 100
+              "flow": 5.0, "vo": 5.0}  # 👁 the downward camera (vision/flow.py): velocity / position from the ground
 GPS_RETRY_S = 10.0  # GPS position rejected this long -> reset to it
 VEL_RETRY_S = 5.0  # GPS velocity rejected this long -> the filter is lost: reset to GPS and admit it (widen P)
 # How fast the filter lets the gyro bias wander (rad/s per sqrt(s)). A tuning choice: bigger = learns a sudden bias
@@ -55,7 +56,7 @@ BIAS_WALKS = {"ekf3_like": 5e-5, "default": GYRO_BIAS_WALK_RAD_S, "fast": 1e-3}
 LOST_SIGMA = {"att": math.radians(5.0), "bias": math.radians(1.0)}  # after a reset: "I may be this far off"
 ZERO_VEL_SIGMA_M_S = 0.02  # on the ground, disarmed: "I'm not moving" is a (very good) velocity measurement
 INITIAL_SIGMA = {"pos": 0.05, "vel": 0.05, "att": math.radians(1.0), "bias": math.radians(2.0)}
-SENSORS = ("gps_pos", "gps_vel", "baro", "compass")
+SENSORS = ("gps_pos", "gps_vel", "baro", "compass", "flow", "vo")
 _I3 = np.eye(3)
 
 
@@ -244,6 +245,28 @@ class EKF:
     def fuse_zero_velocity(self) -> None:
         """On the ground, disarmed: 'I'm not moving' is a (very good) velocity measurement."""
         self._fuse("zero_vel", np.zeros(3), self.est.vel_m_s.copy(), slice(3, 6), ZERO_VEL_SIGMA_M_S**2)
+
+    def fuse_velocity_xy(self, name: str, vel_xy: np.ndarray, r_var: float) -> bool:
+        """A horizontal velocity measurement (east, north) from another sensor, e.g. 👁 optical flow. True = used."""
+        return self._fuse(name, np.asarray(vel_xy, float), self.est.vel_m_s[:2].copy(), slice(3, 5), r_var)
+
+    def fuse_position_xy(self, name: str, xy_m: np.ndarray, r_var: float, att_jacobian: np.ndarray | None = None) -> bool:
+        """A horizontal position measurement (east, north) from another sensor, e.g. 👁 keyframe visual odometry.
+
+        `att_jacobian` (2 x 3): how the measurement itself moves with an attitude error, when the sensor needed the
+        ESTIMATED attitude to compute it (a camera's pixel -> metres uses the tilt). Without it the filter would read
+        a tilt-made position error as 'the tilt must be wrong the other way', correct it, and run away."""
+        H = np.zeros((2, 12))
+        H[0, 0] = H[1, 1] = 1.0
+        if att_jacobian is not None:
+            H[:, 6:9] = att_jacobian
+        innov = np.asarray(xy_m, float) - self.est.pos_m[:2]
+        R = np.eye(2) * r_var
+        S = H @ self.P @ H.T + R
+        if not self._gate(name, innov, np.diag(S)):
+            return False
+        self._correct(H, innov, R, S)
+        return True
 
     def fuse_baro(self, height_m: float) -> None:
         self._fuse("baro", np.array([height_m]), self.est.pos_m[2:3].copy(), slice(2, 3), self.r_baro)

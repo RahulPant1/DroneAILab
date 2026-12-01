@@ -25,7 +25,7 @@ from .ekf import GPS_RETRY_S
 from .estimator import make_estimator
 from .metrics import altitude_step_metrics, horizontal_drift_m, mean_motor_pct
 from .physics import QuadcopterPhysics, State
-from .pilot import FAILSAFE_TILT_RAD, Pilot, Sticks
+from .pilot import CRUISE_SPEEDS_M_S, FAILSAFE_TILT_RAD, POSITION_MODE_MAX_M_S, Pilot, Sticks
 from .sensors import SensorConfig, Sensors, validate_sensors
 
 PHYSICS_DT_S = 0.002  # 500 Hz
@@ -203,6 +203,7 @@ class RealtimeSim:
         self._failsafe_was_on = False
         self.battery_cfg: BatteryConfig | None = None  # None = unlimited power (default); kept across resets
         self.time_scale = 1.0  # ⏩ 1 = real time; 2, 4, 8 = faster (handy for long surveys); kept across resets
+        self.cruise_m_s = CRUISE_SPEEDS_M_S[0]  # 🐇 how fast W/A/S/D fly; kept across resets
         self.reset(config, seed)
 
     def reset(self, config: DroneConfig | None = None, seed: int | None = None) -> None:
@@ -214,6 +215,7 @@ class RealtimeSim:
         self._batt_fs: str | None = None  # battery failsafe: None | "rtl" (flying home) | "land"
         self._batt_bad_since: float | None = None
         self.pilot = Pilot()
+        self.pilot.cruise_m_s = self.cruise_m_s
         self.paused = False
         self._time_debt_s = 0.0
         self.notices: list[str] = []  # one-off messages for the UI's log (the WebSocket loop sends them)
@@ -396,10 +398,26 @@ class RealtimeSim:
                 raise ValueError(f"Speed must be one of {', '.join(f'{v:g}' for v in TIME_SCALES)}.")
             self.time_scale = factor
             return "Real time." if factor == 1 else f"⏩ Time runs {factor:g}× faster than real."
+        if cmd == "cruise":
+            return self.set_cruise(args.get("speed_m_s", CRUISE_SPEEDS_M_S[0]))
         if cmd == "battery":
             return self.set_battery(bool(args.get("enabled", False)), args.get("cells", 3), args.get("capacity_mah", 3000.0),
                                     args.get("drain_speedup", 1.0))
         raise ValueError(f"Unknown command '{cmd}'.")
+
+    def set_cruise(self, speed_m_s) -> str:
+        """🐇 How fast the keys (and voice moves) fly the drone: one of CRUISE_SPEEDS_M_S."""
+        try:
+            v = float(speed_m_s)
+        except (TypeError, ValueError):
+            raise ValueError("Cruise speed must be a number.") from None
+        if v not in CRUISE_SPEEDS_M_S:
+            raise ValueError(f"Cruise speed must be one of {', '.join(f'{c:g}' for c in CRUISE_SPEEDS_M_S)} m/s.")
+        self.cruise_m_s = self.pilot.cruise_m_s = v
+        if v <= POSITION_MODE_MAX_M_S:
+            return f"🐢 Keys fly at {v:g} m/s."
+        return (f"🐇 Keys fly at {v:g} m/s ({v * 3.6:.0f} km/h): sport mode, the controller is told the speed you want. "
+                f"Letting go stops it in about {v * v / 8:.0f} m.")
 
     def set_wind(self, speed_m_s, direction_deg, gust_m_s) -> str:
         """Steady wind (blowing TOWARD direction_deg: 0 = east, 90 = north) plus random gusts. Applies at once."""
@@ -494,6 +512,7 @@ class RealtimeSim:
             "mode": self.pilot.mode,
             "paused": self.paused,
             "time_scale": self.time_scale,
+            "cruise_m_s": self.cruise_m_s,
             "armed": sp.armed,
             "on_ground": s.on_ground,
             "pos_m": r(s.pos_m),

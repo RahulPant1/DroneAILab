@@ -33,7 +33,13 @@ FAILSAFE_TILT_RAD = math.radians(8.0)  # attitude mode: a full W/A/S/D press til
 MAX_LEAD_M = 2.0  # the target can run at most this far ahead of the drone
 MIN_FLY_ALT_M = 0.3
 MAX_FLY_ALT_M = 50.0
-MAX_RANGE_M = 200.0
+MAX_RANGE_M = 200.0  # default leash from home; the 🌍 open world raises it (Pilot.max_range_m)
+# 🐇 Cruise speeds for the keys. Above the position controller's own limit (3 m/s) the keys fly with a velocity
+# feedforward ("sport mode"): the target rides just ahead of the drone and the controller is TOLD the speed.
+CRUISE_SPEEDS_M_S = (NUDGE_SPEED_M_S, 4.0, 8.0, 12.0)
+POSITION_MODE_MAX_M_S = 3.0  # control.MAX_HORIZONTAL_SPEED_M_S
+CRUISE_LEAD_S = 0.0  # sport mode: the target sits ON the drone, so only the feedforward sets the speed (a lead adds a P push on top)
+BRAKE_ACCEL_M_S2 = 4.0  # letting go in sport mode: hold where a firm stop would end (25° tilt gives ~4.6 m/s²)
 
 
 @dataclass
@@ -59,6 +65,9 @@ class Pilot:
         self.message = "Ready. Press Take off."
         self.attitude_mode = False  # GPS-loss failsafe: W/A/S/D tilt the drone; the x/y target stays frozen
         self._ground_time_s = 0.0
+        self.max_range_m = MAX_RANGE_M  # targets are kept within this many metres of home (east and north)
+        self.cruise_m_s = NUDGE_SPEED_M_S  # how fast W/A/S/D fly
+        self._cruising = False  # sport mode is steering right now (vel_ff set)
 
     # ---- Button commands (return a short message for the UI) ----
 
@@ -79,6 +88,7 @@ class Pilot:
         _, _, yaw = state.euler_rad()
         self.sp = Setpoint(armed=True, alt_m=max(MIN_FLY_ALT_M, z), yaw_rad=yaw, position_control=True, x_m=x, y_m=y)
         self.sticks = Sticks()
+        self._cruising = False
         self.mode = "hover"
         return self._say(f"Holding position at {self.sp.alt_m:.1f} m.")
 
@@ -87,6 +97,7 @@ class Pilot:
             return self._say("Already on the ground.")
         self.sp.x_m, self.sp.y_m = float(state.pos_m[0]), float(state.pos_m[1])
         self.sp.alt_m = min(self.sp.alt_m, float(state.pos_m[2]))
+        self._stop_cruise()
         self.mode = "land"
         self._ground_time_s = 0.0
         return self._say("Landing.")
@@ -95,9 +106,10 @@ class Pilot:
         if self.mode not in ("takeoff", "hover"):
             return self._say("Take off first, then set a target.")
         if x_m is not None:
-            self.sp.x_m = max(-MAX_RANGE_M, min(MAX_RANGE_M, float(x_m)))
+            self.sp.x_m = self._clamp_xy(float(x_m))
         if y_m is not None:
-            self.sp.y_m = max(-MAX_RANGE_M, min(MAX_RANGE_M, float(y_m)))
+            self.sp.y_m = self._clamp_xy(float(y_m))
+        self._stop_cruise()
         if alt_m is not None:
             self.sp.alt_m = max(MIN_FLY_ALT_M, min(MAX_FLY_ALT_M, float(alt_m)))
         if yaw_rad is not None:
@@ -133,26 +145,53 @@ class Pilot:
     def _apply_sticks(self, state: State, dt_s: float) -> None:
         """Move the target in the drone's heading frame (W = the way the nose points)."""
         s = self.sticks
+        if self._cruising and s.forward == 0 and s.left == 0:
+            self._brake(state)
         if s.forward == 0 and s.left == 0 and s.up == 0 and s.yaw == 0:
             return
         yaw = self.sp.yaw_rad
         # Attitude mode (GPS-loss failsafe): the x/y target stays frozen, so that when GPS returns the drone goes
         # back to it. W/A/S/D tilt the drone instead (see tilt_from_sticks); only height and heading change here.
-        if not self.attitude_mode:
-            fwd, left = s.forward * NUDGE_SPEED_M_S * dt_s, s.left * NUDGE_SPEED_M_S * dt_s
-            x = self.sp.x_m + math.cos(yaw) * fwd - math.sin(yaw) * left
-            y = self.sp.y_m + math.sin(yaw) * fwd + math.cos(yaw) * left
-            # Keep the target on a short leash so it can't run away from the drone.
-            dx, dy = x - state.pos_m[0], y - state.pos_m[1]
-            lead = math.hypot(dx, dy)
-            if lead > MAX_LEAD_M:
-                x, y = state.pos_m[0] + dx * MAX_LEAD_M / lead, state.pos_m[1] + dy * MAX_LEAD_M / lead
-            self.sp.x_m = max(-MAX_RANGE_M, min(MAX_RANGE_M, x))
-            self.sp.y_m = max(-MAX_RANGE_M, min(MAX_RANGE_M, y))
+        if not self.attitude_mode and (s.forward or s.left):
+            v = self.cruise_m_s
+            if v > POSITION_MODE_MAX_M_S:
+                # Sport mode: ask for a SPEED (feedforward), with the target riding just ahead of the drone.
+                vx = (math.cos(yaw) * s.forward - math.sin(yaw) * s.left) * v
+                vy = (math.sin(yaw) * s.forward + math.cos(yaw) * s.left) * v
+                self.sp.x_m = self._clamp_xy(float(state.pos_m[0]) + vx * CRUISE_LEAD_S)
+                self.sp.y_m = self._clamp_xy(float(state.pos_m[1]) + vy * CRUISE_LEAD_S)
+                self.sp.vel_ff_m_s = (vx, vy, 0.0)
+                self._cruising = True
+            else:
+                fwd, left = s.forward * v * dt_s, s.left * v * dt_s
+                x = self.sp.x_m + math.cos(yaw) * fwd - math.sin(yaw) * left
+                y = self.sp.y_m + math.sin(yaw) * fwd + math.cos(yaw) * left
+                # Keep the target on a short leash so it can't run away from the drone.
+                dx, dy = x - state.pos_m[0], y - state.pos_m[1]
+                lead = math.hypot(dx, dy)
+                if lead > MAX_LEAD_M:
+                    x, y = state.pos_m[0] + dx * MAX_LEAD_M / lead, state.pos_m[1] + dy * MAX_LEAD_M / lead
+                self.sp.x_m = self._clamp_xy(x)
+                self.sp.y_m = self._clamp_xy(y)
         alt = self.sp.alt_m + s.up * NUDGE_CLIMB_M_S * dt_s
         alt = min(alt, state.pos_m[2] + MAX_LEAD_M) if s.up > 0 else max(alt, state.pos_m[2] - MAX_LEAD_M)
         self.sp.alt_m = max(MIN_FLY_ALT_M, min(MAX_FLY_ALT_M, alt))
         self.sp.yaw_rad = math.remainder(self.sp.yaw_rad + s.yaw * NUDGE_YAW_RAD_S * dt_s, 2 * math.pi)
+
+    def _clamp_xy(self, v: float) -> float:
+        return max(-self.max_range_m, min(self.max_range_m, v))
+
+    def _brake(self, state: State) -> None:
+        """Sport-mode keys let go: hold position where a firm stop from this speed would end (no overshoot back)."""
+        vx, vy = float(state.vel_m_s[0]), float(state.vel_m_s[1])
+        k = math.hypot(vx, vy) / (2 * BRAKE_ACCEL_M_S2)  # stopping distance / speed
+        self.sp.x_m = self._clamp_xy(float(state.pos_m[0]) + vx * k)
+        self.sp.y_m = self._clamp_xy(float(state.pos_m[1]) + vy * k)
+        self._stop_cruise()
+
+    def _stop_cruise(self) -> None:
+        self.sp.vel_ff_m_s = None
+        self._cruising = False
 
     def tilt_from_sticks(self, max_tilt_rad: float = FAILSAFE_TILT_RAD) -> tuple[float, float]:
         """Attitude mode: (roll, pitch) from the keys; a full press tilts `max_tilt_rad`. W = nose down = go forward

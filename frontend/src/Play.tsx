@@ -4,12 +4,15 @@
 import { useEffect, useRef, useState } from 'react';
 import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
+import FlowView from './FlowView';
+import NavHud from './NavHud';
 import { RaceHud } from './RaceView';
 import Scene from './Scene';
 import { sim, useSimUi, useThrottledState } from './sim';
 import { speak, useVoice } from './Voice';
 
 const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
+  { id: 'world', icon: '🌍', label: 'Open world', run: () => sim.send('openworld', { on: true }) },
   { id: 'free', icon: '🎈', label: 'Free fly', run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } },
   { id: 'race', icon: '🏁', label: 'Race rings', run: () => sim.send('race', { track: 'first_flight' }) },
   { id: 'eight', icon: '♾️', label: 'Figure eight', run: () => sim.send('race', { track: 'figure_eight' }) },
@@ -33,12 +36,14 @@ function toggleFullscreen() {
 export default function Play({ armLength }: { armLength: number }) {
   useKeyboardSticks(2);
   const s = useThrottledState(5);
-  const { course, race, terrain } = useSimUi();
+  const { course, race, terrain, openworld } = useSimUi();
   const places = useTerrains().filter((p) => p.downloaded);
   const v = useVoice();
   const [cam, setCam] = useState<'behind' | 'free'>('behind');
+  const [scenesOpen, setScenesOpen] = useState(false); // 🌍 in the open world the scene cards fold away (room for the map)
+  const showScenes = !openworld || scenesOpen;
   const flying = !!s && (s.mode === 'takeoff' || s.mode === 'hover' || s.mode === 'mission' || s.mode === 'precland' || (!!s.explore && (s.explore.phase === 'explore' || s.explore.phase === 'takeoff')) || !!s.agile);
-  const where = race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : '🎈 Free fly';
+  const where = race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
   const reply = v.busy || (v.reply ? v.reply.say : 'Press 🎙 and say “take off”!');
   // say "Arrived!" / "Can't get there" out loud
   const spoken = useRef('');
@@ -56,6 +61,8 @@ export default function Play({ armLength }: { armLength: number }) {
         <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
+        <NavHud />
+        <FlowView />
         <CameraView />
 
         <div className="play-top">
@@ -86,14 +93,19 @@ export default function Play({ armLength }: { armLength: number }) {
           <button className="play-small" onClick={toggleFullscreen} title="Full screen (Esc to leave)">⛶ Full screen</button>
         </div>
 
-        <div className="play-scenes">
+        {openworld && (
+          <button className="play-small play-scenes-toggle" onClick={() => setScenesOpen(!scenesOpen)}>
+            🎬 Scenes {scenesOpen ? '▴' : '▾'}
+          </button>
+        )}
+        {showScenes && <div className={`play-scenes ${openworld ? 'folded' : ''}`}>
           {[...SCENES, ...places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], run: () => sim.send('terrain', { id: p.id }) }))].map((sc) => (
-            <button key={sc.id} className="play-card" disabled={v.offline} onClick={sc.run}>
+            <button key={sc.id} className="play-card" disabled={v.offline} onClick={() => { sc.run(); setScenesOpen(false); }}>
               <span className="play-card-icon">{sc.icon}</span>
               {sc.label}
             </button>
           ))}
-        </div>
+        </div>}
 
         <div className="play-bottom">
           <div className={`play-reply ${v.reply?.pending ? 'pending' : ''}`}>

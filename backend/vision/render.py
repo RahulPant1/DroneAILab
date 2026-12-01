@@ -177,8 +177,9 @@ def _intersect_ground(origin: np.ndarray, rays: np.ndarray, terrain=None) -> np.
 
 
 def render(cam: Camera, pos_m, R_wc: np.ndarray, boxes: list[Box] = (), terrain=None, seed: int = 0,
-           rng: np.random.Generator | None = None) -> dict:
+           rng: np.random.Generator | None = None, ground_fn=None) -> dict:
     """What the camera at `pos_m` with orientation `R_wc` sees.
+    `ground_fn(x, y, footprint_m)` -> (N, 3) colours paints the ground (default: grass, `ground_albedo`).
 
     Returns {"rgb": (H, W, 3) floats 0-1, "depth_m": (H, W) depth along the optical axis (inf = sky),
     "kind": (H, W) 0 sky / 1 ground / 2+ box index + 2, "normal": (H, W, 3) surface normals}."""
@@ -209,7 +210,8 @@ def render(cam: Camera, pos_m, R_wc: np.ndarray, boxes: list[Box] = (), terrain=
             n_g /= np.linalg.norm(n_g, axis=1, keepdims=True)
         # A grazing view squeezes each pixel's footprint along the ground: widen it so texture fades in time.
         graze = np.abs((rays[g] / unit_len[g, None]) @ np.array([0, 0, 1.0])).clip(0.05, 1)
-        col[g] = ground_albedo(hit[g, 0], hit[g, 1], footprint[g] / graze, seed)
+        paint = ground_fn or (lambda x, y, fp: ground_albedo(x, y, fp, seed))
+        col[g] = paint(hit[g, 0], hit[g, 1], footprint[g] / graze)
         normal[g] = n_g
     for i in np.unique(bi[use_box]) if boxes else []:
         m = use_box & (bi == i)

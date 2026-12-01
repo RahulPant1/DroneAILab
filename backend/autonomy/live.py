@@ -38,6 +38,9 @@ from .survey import CAMERA
 from .explore import FLY_ALT_M as EXPLORE_ALT_M
 from .explore import LOCAL_PLANNERS, LOCALISATION, WORLDS as EXPLORE_WORLDS
 from .explore import Explorer, World
+from backend.vision import flow as flowcam
+
+from . import openworld
 from .formation import SHAPE_NAMES, Formation, LeaderInfo
 from .mission import PLANNERS, SCENARIOS, MissionError, scenario_mission
 from .planner import PlanningError, plan_route
@@ -91,6 +94,12 @@ class MissionSim(RealtimeSim):
         self._explore_events_seen = 0
         self.terrain: Terrain | None = None  # 🏔 real/hilly ground instead of the flat plane (None = flat)
         self._terrain_version = 0
+        self.flow_method = "off"  # 👁 camera navigation (vision/flow.py): off | flow | keyframe; kept across resets
+        self.flow_nav: flowcam.FlowNav | None = None
+        self._flow_sent_s = -1.0
+        self.openworld = False  # 🌍 the endless countryside (openworld.py); off = the usual empty field
+        self._ow_collider = openworld.Collider()
+        self._ow_step = 0
         super().__init__(config, seed)
 
     # ---- course ----
@@ -122,6 +131,10 @@ class MissionSim(RealtimeSim):
         super().reset(config, seed)
         self.lidar_view = Perception(self.seed) if self.lidar_on else None  # Reset = an empty map
         self.sim.physics.ground_height_fn = self.terrain.height if self.terrain else None
+        if self.openworld:
+            self.pilot.max_range_m = openworld.RANGE_M  # the world has no edge (a fresh Pilot has the 200 m leash)
+        self._make_flow_nav()
+        self._ow_was_on_ground = True
         self._spawn_formation()
 
     def _spawn_formation(self, keep_existing: bool = False) -> None:
@@ -176,6 +189,7 @@ class MissionSim(RealtimeSim):
             raise ValueError(f"Unknown course '{scenario_id}'. Choose one of: {', '.join([*SCENARIOS, FARM_ID])}.")
         self.course_id = scenario_id
         self.terrain = None  # courses are built on flat ground
+        self.openworld = False
         self.plan = None
         self.explore_args = None
         if scenario_id == FARM_ID:
@@ -200,6 +214,7 @@ class MissionSim(RealtimeSim):
         if track_id:
             self.course_id, self.mission = None, None  # a race replaces a course
             self.terrain = None
+            self.openworld = False
             self.explore_args = None
         self.reset()
         if not track_id:
@@ -297,6 +312,7 @@ class MissionSim(RealtimeSim):
             self.agile_plan = None
         self.course_id, self.mission, self.plan, self.explore_args = None, None, None, None
         self.terrain = new
+        self.openworld = False
         self._terrain_version += 1
         self.reset()
         if not new:
@@ -304,6 +320,115 @@ class MissionSim(RealtimeSim):
         lo, hi = float(new.heights_m.min()), float(new.heights_m.max())
         return (f"🏔 {new.title}: the ground goes from {lo:+.0f} m to {hi:+.0f} m compared with home. Altitude is "
                 "measured from home (like a real barometer), so watch out for the hills!")
+
+    # ---- 🌍 the open world (openworld.py) ----
+
+    def load_openworld(self, on: bool) -> str:
+        """The endless countryside (on), or back to the empty field (off). Replaces any course, race or terrain."""
+        if on:
+            self.race, self.agile_plan = None, None
+            self.course_id, self.mission, self.plan, self.explore_args = None, None, None, None
+            self.terrain = None
+            self._terrain_version += 1
+        self.openworld = bool(on)
+        self._ow_collider = openworld.Collider()
+        self.reset()
+        if not on:
+            return "Back to the empty field."
+        names = ", ".join(f"{lm.icon} {lm.name.removeprefix('the ')}" for lm in openworld.LANDMARKS)
+        return (f"🌍 Open world: roads, villages, forests, farms and lakes that never end. Landmarks to find: {names}. "
+                "Trees and houses are solid, and water is wet. Pick 🐇 a faster speed to travel.")
+
+    # ---- 👁 camera navigation (vision/flow.py) ----
+
+    def set_flow(self, method: str) -> str:
+        """Navigate by a downward camera + rangefinder (fused into the EKF), as well as or instead of GPS."""
+        if method not in ("off", *flowcam.METHODS) or method == "none":
+            raise ValueError("Camera navigation: choose off, flow or keyframe.")
+        self.flow_method = method
+        extra = ""
+        if method != "off" and getattr(self.sim.estimator, "kind", None) != "ekf":
+            self.set_sensors(True, self.sensor_cfg.noise_scale if self.sensor_cfg.enabled else 1.0, True, "ekf")
+            extra = " Sensor noise switched on with the Kalman filter (the camera feeds the EKF)."
+        if method != "off" and self.sim.estimator is not None and self.state.on_ground:
+            self.sim.estimator.settled = True  # it starts on the pad, knowing where it is
+        self._make_flow_nav()
+        if method == "off":
+            return "👁 Camera navigation off."
+        how = ("optical flow: how fast the ground slides past = its speed" if method == "flow"
+               else "keyframe VO: where it is compared with a remembered picture")
+        return (f"👁 Camera navigation on ({how}). Try 📵 GPS outage now: it should keep its place. Over plain, shiny "
+                f"or moving ground (roads from high up, water) it can't tell.{extra}")
+
+    def _make_flow_nav(self) -> None:
+        if self.flow_method in ("off", "none"):
+            self.flow_nav = None
+            return
+        if self.openworld:
+            surface, boxes = "openworld", (lambda x, y, r: self._openworld_boxes(x, y, r))
+        else:
+            surface = "grass"
+            boxes = (lambda x, y, r: [b for b in self.mission.obstacles if b.distance_2d(x, y) <= r]) if self.mission else None
+        self.flow_nav = flowcam.FlowNav(self.flow_method, surface, seed=self.seed, boxes_fn=boxes)
+        if self.sim.estimator is not None and self.state.on_ground:
+            self.sim.estimator.settled = True  # on the pad it knows where it is: the camera doesn't need a GPS fix
+
+    def failsafe_active(self) -> bool:
+        """The GPS-loss failsafe, unless the camera is giving the EKF good measurements (like ArduPilot switching its
+        position source to optical flow)."""
+        if self.flow_nav is not None and self.flow_nav.healthy(self.state.time_s):
+            return False
+        return super().failsafe_active()
+
+    def _flow_snapshot(self) -> dict | None:
+        f = self.flow_nav
+        if f is None:
+            return None
+        out = {"method": self.flow_method, "ok": f.healthy(self.state.time_s, 0.5), "quality": round(f.quality, 1),
+               "quality_min": flowcam.QUALITY_MIN, "range_m": None if f.range_m is None else round(f.range_m, 2),
+               "height_source": f.height_source, "shift_px": [round(v, 2) for v in f.shift_px],
+               "vel_m_s": [round(float(v), 2) for v in f.measured_vel], "used_pct": f.stats()["used_pct"], "image": None}
+        if f.last_img is not None and self.state.time_s - self._flow_sent_s >= CAMERA_SEND_EVERY_S:
+            self._flow_sent_s = self.state.time_s
+            out["image"] = base64.b64encode((np.clip(f.last_img, 0, 1) * 255).astype(np.uint8).tobytes()).decode("ascii")
+            out["w"], out["h"] = flowcam.FLOW_CAMERA.width, flowcam.FLOW_CAMERA.height
+        return out
+
+    def openworld_info(self) -> dict | None:
+        return openworld.info() if self.openworld else None
+
+    def _ground_name(self) -> str | None:
+        if not self.openworld:
+            return None
+        x, y = (float(v) for v in self.state.pos_m[:2])
+        return openworld.SURFACE_NAMES[int(openworld.surface_at(np.array([x]), np.array([y]))[0])]
+
+    def _check_openworld(self, s: State) -> bool:
+        """Trees, houses and landmarks are solid; touching down on water is a splash. True = crashed (motors off).
+        Checked at 50 Hz on the TRUE position, like every other collision."""
+        self._ow_step += 1
+        if not self.openworld or self._ow_step % 10 or not self.pilot.sp.armed:
+            return False
+        x, y, z = (float(v) for v in s.pos_m)
+        what = self._ow_collider.hit(x, y, z)
+        landed_now = s.on_ground and not self._ow_was_on_ground
+        self._ow_was_on_ground = s.on_ground
+        if what is None and landed_now:
+            if openworld.surface_at(np.array([x]), np.array([y]))[0] == openworld.WATER:
+                msg = "💦 Splash! It came down in the water. Motors off: drones and water don't mix."
+                self.notices.append(msg)
+                self.pilot.message = msg
+                return True
+        if what is None:
+            return False
+        self._hit_wall(s)
+        msg = f"💥 Hit {what} at {z:.1f} m up. Motors stopped. Climb higher, or go around."
+        self.notices.append(msg)
+        self.pilot.message = msg
+        return True
+
+    def _openworld_boxes(self, x: float, y: float, r_m: float) -> list:
+        return [b for b, _ in openworld.boxes_near(x, y, r_m)] if self.openworld else []
 
     def terrain_info(self) -> dict | None:
         return self.terrain.to_dict() if self.terrain else None
@@ -371,6 +496,7 @@ class MissionSim(RealtimeSim):
             raise ValueError(f"Unknown localisation '{localisation}'. Choose one of: {', '.join(LOCALISATION)}.")
         w = EXPLORE_WORLDS[world]
         self.race = None
+        self.openworld = False
         self.plan = None
         self.course_id = f"explore_{world}"
         self.mission = Mission([w.start], list(w.walls), EXPLORE_ALT_M, 1.5)
@@ -419,6 +545,8 @@ class MissionSim(RealtimeSim):
             pad = 8.0
             bounds = (min(sx, x) - pad, max(sx, x) + pad, min(sy, y) - pad, max(sy, y) + pad)
             boxes = list(self.mission.obstacles) if self.mission else []
+            if self.openworld:
+                boxes = self._openworld_boxes((sx + x) / 2, (sy + y) / 2, math.hypot(x - sx, y - sy) / 2 + 2 * pad)
             ex = Explorer(World("here", boxes, (sx, sy), bounds), "dwa", "gps", False, self.seed)
             self.explorer = ex
             self.explore_args = {"world": "here", "local": "dwa", "localisation": "gps", "movers": False}
@@ -692,6 +820,8 @@ class MissionSim(RealtimeSim):
     # ---- every physics step ----
 
     def next_setpoint(self, dt_s: float) -> Setpoint:
+        if self.flow_nav is not None:
+            self.flow_nav.before_step(self.sim)  # 👁 20 times a second: a picture, a match, an EKF update
         sp = self._leader_setpoint(dt_s)
         if self.formation.count:
             self._step_formation(sp, dt_s)
@@ -743,7 +873,10 @@ class MissionSim(RealtimeSim):
         s = self.state
         self.check_battery()
         if self.lidar_view is not None and not isinstance(self.follower, SenseFollower):
-            self.lidar_view.update(s.time_s, s, self.sim.estimate, self.mission.obstacles if self.mission else [])
+            if self.openworld and self._ow_step % 250 == 0:  # the lidar's obstacle list follows the drone (every 0.5 s)
+                self._ow_lidar_boxes = self._openworld_boxes(float(s.pos_m[0]), float(s.pos_m[1]), 30.0)
+            obstacles = getattr(self, "_ow_lidar_boxes", []) if self.openworld else (self.mission.obstacles if self.mission else [])
+            self.lidar_view.update(s.time_s, s, self.sim.estimate, obstacles)
         if self.race:
             self._update_race(s)
         self._no_fly_check(s)
@@ -788,7 +921,7 @@ class MissionSim(RealtimeSim):
             if self.follower.phase in ("landed", "crashed", "stuck"):
                 self._end_mission(s)
             return sp
-        crashed = self._check_terrain_impact(s)
+        crashed = self._check_terrain_impact(s) or self._check_openworld(s)
         self.pilot.attitude_mode = self.failsafe_active()
         sp = self.apply_failsafe(self.pilot.update(self.sim.estimate, dt_s, s))  # estimate decides; ground contact from truth
         if crashed:
@@ -835,6 +968,10 @@ class MissionSim(RealtimeSim):
             return self.load_race(args.get("track") or None)
         if cmd == "terrain":
             return self.load_terrain(args.get("id") or None)
+        if cmd == "openworld":
+            return self.load_openworld(bool(args.get("on", True)))
+        if cmd == "flow":
+            return self.set_flow(str(args.get("method", "off")))
         if cmd == "formation":
             return self.set_formation(args.get("count", 0), args.get("shape", "v"), args.get("spacing_m", 1.5), args.get("avoid", True))
         if cmd == "mission":
@@ -889,6 +1026,8 @@ class MissionSim(RealtimeSim):
         snap["race"] = self.race.status(self.state.time_s) if self.race else None
         snap["agile"] = self._agile_snapshot()
         snap["explore"] = self._explore_snapshot()
+        snap["ground"] = self._ground_name()  # 🌍 what's under the drone in the open world
+        snap["flow"] = self._flow_snapshot()
         if self.terrain:
             x, y, z = (float(v) for v in self.state.pos_m)
             snap["terrain_agl_m"] = round(z - self.terrain.height(x, y), 2)  # height above the ground below

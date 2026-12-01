@@ -522,6 +522,13 @@ function SensorBar({ s, status, onLearn }: { s: SimState | null; status: string;
       sim.send('gps', { outage: sensors.outage, failsafe: sensors.failsafe, drag_n_s_m: sensors.drag, tilt_deg: sensors.tilt });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
+  // Follow changes made elsewhere (👁 camera navigation switches the EKF on; 🎮 Play's GPS button): the boxes show the truth.
+  const liveOn = s ? s.est_pos_m !== null : null, liveEkf = s ? s.ekf !== null : null, liveOutage = s ? s.gps_outage : null;
+  useEffect(() => {
+    if (liveOn === null) return;
+    setSensors((v) => (v.on === liveOn && (!liveOn || (v.ekf === liveEkf && v.outage === liveOutage)) ? v
+      : { ...v, on: liveOn, ekf: liveOn ? !!liveEkf : v.ekf, outage: liveOn ? !!liveOutage : v.outage }));
+  }, [liveOn, liveEkf, liveOutage]);
   const off = status !== 'open';
   const gpsOff = off || !sensors.on; // GPS settings only matter when the drone flies on its estimate
   const fsOff = gpsOff || !sensors.failsafe;
@@ -549,10 +556,19 @@ function SensorBar({ s, status, onLearn }: { s: SimState | null; status: string;
         </label>
         <button className="link" onClick={() => onLearn('08-exp-sensor-noise')}>📖 Learn: sensors, GPS and failsafe</button>
         <button className="link" onClick={() => onLearn('24-kalman-filter')}>📖 Learn: Kalman filter</button>
+        <button className="link" onClick={() => onLearn('33-visual-odometry')}>📖 Learn: flying without GPS</button>
       </div>
       <div className="row small">
         <label className="inline" title="No GPS fixes at all (jamming, indoors, under a bridge). Position then comes from the motion sensors only, and drifts away fast.">
           <input type="checkbox" checked={sensors.outage} disabled={gpsOff} onChange={(e) => change({ outage: e.target.checked })} /> 📵 GPS outage
+        </label>
+        <label className="inline" title="A downward camera + rangefinder: how far the ground slides between pictures tells the drone how it moves (fused into the Kalman filter). With it, a GPS outage needn't stop position hold. Switches on the EKF if needed.">
+          👁 camera
+          <select value={s?.flow?.method ?? 'off'} disabled={off} onChange={(e) => sim.send('flow', { method: e.target.value })}>
+            <option value="off">off</option>
+            <option value="flow">optical flow</option>
+            <option value="keyframe">keyframe VO</option>
+          </select>
         </label>
         <label className="inline" title="Every GPS fix jumps 5 m east (multipath, a bad satellite). The complementary filter follows it, so the drone flies 5 m west. The EKF's innovation gate rejects it, for up to 10 s.">
           <input type="checkbox" checked={sensors.glitch} disabled={gpsOff} onChange={(e) => change({ glitch: e.target.checked })} /> ⚡ GPS glitch
@@ -634,15 +650,23 @@ function BatteryBar({ s, offline, onLearn }: { s: SimState | null; offline: bool
   );
 }
 
+const WORLD = '__openworld';
+
 /** 🏔 Fly over hills or a real place downloaded with `python -m backend.terrain_fetch` (replaces any course). */
 export function TerrainPicker({ offline }: { offline: boolean }) {
-  const { terrain } = useSimUi();
+  const { terrain, openworld } = useSimUi();
   const places = useTerrains();
+  const pick = (v: string) => {
+    if (v === WORLD) sim.send('openworld', { on: true });
+    else if (!v && openworld) sim.send('openworld', { on: false });
+    else sim.send('terrain', { id: v || null });
+  };
   return (
-    <label className="inline" title="Real ground instead of a flat plane: altitude is measured from HOME, like a real barometer, so fly over a hill at 10 m and you may hit it. Add your own place with: .venv/bin/python -m backend.terrain_fetch --lat .. --lon .. --name myfield">
+    <label className="inline" title="Real ground instead of a flat plane: altitude is measured from HOME, like a real barometer, so fly over a hill at 10 m and you may hit it. Add your own place with: .venv/bin/python -m backend.terrain_fetch --lat .. --lon .. --name myfield. 🌍 Open world: endless flat countryside with roads, villages, forests, lakes and landmarks.">
       🏔 Terrain
-      <select value={terrain?.id ?? ''} disabled={offline} onChange={(e) => sim.send('terrain', { id: e.target.value || null })}>
+      <select value={openworld ? WORLD : terrain?.id ?? ''} disabled={offline} onChange={(e) => pick(e.target.value)}>
         <option value="">Flat ground</option>
+        <option value={WORLD}>🌍 Open world (endless)</option>
         {places.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
       </select>
       {terrain && <span className="muted">ground {terrain.min_m.toFixed(0)}…{terrain.max_m.toFixed(0)} m vs home</span>}

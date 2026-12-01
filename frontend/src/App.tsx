@@ -5,6 +5,8 @@ import Assistant from './Assistant';
 import CameraView from './CameraView';
 import { assistantStore, useAssistant } from './assistant';
 import Controls from './Controls';
+import FlowView from './FlowView';
+import NavHud from './NavHud';
 import { RaceHud } from './RaceView';
 import Logs from './Logs';
 import History from './History';
@@ -118,6 +120,8 @@ export default function App() {
                 onGroundClick={(x, y) => { if (sim.clickToGo) sim.goto(x, y); }} />
               <MessageBar />
               <RaceHud />
+              <NavHud />
+              <FlowView />
               <CameraView />
             </div>
             <Controls follow={follow} setFollow={setFollow} onLearn={setLearnSlug} onOpenLog={(id) => { setOpenLogId(id); setTab('logs'); }} />

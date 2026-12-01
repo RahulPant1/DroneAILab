@@ -472,3 +472,47 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .photo-depth h3 { margin: 0 0 4px; }
 .photo-depth-pics { gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .photo-depth-pics canvas { border-radius: 6px; }
+
+/* 🧭 open-world navigation HUD (NavHud.tsx) */
+.nav-tape { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); height: 46px; overflow: hidden;
+  background: #0f1420cc; border-radius: 10px; pointer-events: none; }
+.tape-tick { position: absolute; bottom: 0; width: 1px; height: 7px; background: #9aa5b8; }
+.tape-tick.mid { height: 11px; }
+.tape-tick.major { height: 15px; background: #fff; }
+.tape-tick b, .tape-tick span { position: absolute; bottom: 16px; left: 0; transform: translateX(-50%); font-size: 12px; white-space: nowrap; }
+.tape-tick span { color: #9aa5b8; font-size: 10px; }
+.tape-tick b.north { color: #ef476f; }
+.tape-mark { position: absolute; top: 2px; transform: translateX(-50%); font-size: 16px; white-space: nowrap; }
+.tape-mark.edge { opacity: 0.55; font-size: 13px; }
+.tape-mark.target { filter: drop-shadow(0 0 4px #ffd166); font-size: 20px; top: 0; }
+.tape-heading { position: absolute; left: 50%; bottom: -1px; transform: translateX(-50%); font-size: 11px; font-weight: 700;
+  background: #ffd166; color: #0f1420; padding: 0 5px; border-radius: 4px 4px 0 0; }
+.nav-cheer { position: absolute; top: 112px; left: 50%; transform: translateX(-50%); font-size: 24px; font-weight: 700;
+  background: #06d6a0ee; color: #0f1420; padding: 10px 22px; border-radius: 14px; pointer-events: none; }
+.nav-left { position: absolute; top: 64px; left: 12px; display: flex; flex-direction: column; gap: 8px; max-width: 330px; }
+.nav-quest { background: #0f1420dd; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.nav-quest-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+.nav-quest-row { display: flex; gap: 10px; align-items: center; }
+.nav-arrow { font-size: 34px; color: #ffd166; display: inline-block; transition: transform 0.15s linear; }
+.nav-quest-pick { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.nav-where { background: #0f1420cc; border-radius: 10px; padding: 6px 10px; font-size: 13px; }
+.nav-speed { display: flex; gap: 4px; flex-wrap: wrap; }
+.nav-speed .on { background: #06d6a0; color: #0f1420; }
+.nav-map { position: absolute; right: 12px; top: 64px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.play .nav-map { top: 104px; }
+.nav-map-canvas { border-radius: 50%; border: 2px solid #3a4a66; background: #0f1420; }
+.nav-map-buttons { display: flex; gap: 4px; align-items: center; }
+
+/* 👁 flow camera (FlowView.tsx) */
+.flow-view { position: absolute; right: 12px; bottom: 12px; background: rgba(11, 15, 24, 0.85); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px; pointer-events: none; max-width: 230px; }
+.flow-view canvas { display: block; image-rendering: pixelated; border-radius: 3px; }
+.flow-view div { margin-top: 3px; }
+.play .flow-view { right: 12px; top: 380px; bottom: auto; }
+.play-scenes-toggle { position: absolute; top: 64px; right: 12px; z-index: 2; }
+.play-scenes.folded { top: 104px; z-index: 2; }
+.flow-ok { color: #06d6a0; }
+.flow-bad { color: #ef476f; }
+.nav-nav { background: #0f1420cc; border-radius: 10px; padding: 6px 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.nav-nav .on { background: #06d6a0; color: #0f1420; }
+.nav-nav .warn { background: #ef476f; color: #fff; }

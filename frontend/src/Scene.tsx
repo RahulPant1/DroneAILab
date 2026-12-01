@@ -167,9 +167,9 @@ function ChaseCamera({ enabled }: { enabled: boolean }) {
     const yaw = s.euler_rad[2];
     enuToThree(s.pos_m, pos);
     if (!state.current.placed) {
-      // first frame: put the camera 4 m behind and 2 m above the drone
+      // first frame: put the camera 4.5 m behind and 1.4 m above the drone (17° down: the horizon stays in view, like a game)
       const c = Math.cos(yaw), sn = Math.sin(yaw);
-      enuToThree([s.pos_m[0] - 4.0 * c, s.pos_m[1] - 4.0 * sn, s.pos_m[2] + 2.0], camera.position);
+      enuToThree([s.pos_m[0] - 4.5 * c, s.pos_m[1] - 4.5 * sn, s.pos_m[2] + 1.4], camera.position);
       controls.target.copy(pos);
       state.current = { yaw, placed: true };
     }
@@ -493,8 +493,14 @@ function FrameCourse() {
 /** 📍 An invisible floor that turns a short click (not a drag: dragging turns the view) into a spot on the ground. */
 function GroundClick({ onClick }: { onClick: (x: number, y: number) => void }) {
   const down = useRef<{ x: number; y: number } | null>(null);
+  const ref = useRef<THREE.Mesh>(null!);
+  useFrame(() => {
+    const p = sim.latest?.pos_m ?? [0, 0, 0];
+    ref.current.position.set(p[0], p[1], 0.005); // centred on the drone: you can click anywhere you can see
+  });
   return (
     <mesh
+      ref={ref}
       position={[0, 0, 0.005]}
       onPointerDown={(e) => { down.current = { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }; }}
       onPointerUp={(e) => {

@@ -48,6 +48,9 @@ export interface SimState {
   mission: MissionStatus | null; // set while the mission autopilot is flying
   race: RaceStatus | null; // set while a rings-race track is loaded
   terrain_agl_m?: number; // 🏔 height above the ground below (only over terrain)
+  ground: string | null; // 🌍 what's under the drone in the open world ("grass", "water", ...); null elsewhere
+  cruise_m_s: number; // 🐇 how fast the keys fly
+  flow: FlowStatus | null; // 👁 camera navigation (null = off)
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
   formation: FormationStatus | null; // set while wingmen are flying with you
@@ -384,6 +387,37 @@ export interface LogEntry {
   at: number;
 }
 
+/** 👁 Camera navigation (backend/vision/flow.py): the flow camera's last match and picture. */
+export interface FlowStatus {
+  method: 'flow' | 'keyframe';
+  ok: boolean; // a measurement went into the EKF in the last 0.5 s
+  quality: number; // match quality (peak-to-sidelobe ratio)
+  quality_min: number;
+  range_m: number | null; // distance to the ground along the camera's axis
+  height_source: 'rangefinder' | 'baro';
+  shift_px: [number, number];
+  vel_m_s: [number, number]; // optical flow: the measured velocity (east, north)
+  used_pct: number;
+  image: string | null; // 64 × 64 grey bytes, about 5 times a second (null = keep the last one)
+  w?: number;
+  h?: number;
+}
+
+/** 🌍 The open world (backend/autonomy/openworld.py): sizes, surface names and the landmarks to find. */
+export interface Landmark { id: string; name: string; icon: string; x_m: number; y_m: number; height_m: number }
+export interface OpenWorldInfo {
+  seed: number;
+  chunk_m: number;
+  cell_m: number;
+  cells: number;
+  range_m: number;
+  surfaces: string[];
+  landmarks: Landmark[];
+}
+/** One chunk: surface codes (cells × cells bytes, row 0 = south), trees [x, y, h, crown r, shade],
+ *  houses [x, y, w (east), d (north), wall h, roof h, colour 0-1, ridge east-west 1/0]. */
+export interface OwChunk { cx: number; cy: number; surface: string; trees: number[][]; houses: number[][] }
+
 /** 🏔 Hills or a real downloaded place (backend/sim/terrain.py). Heights in m above home, rows south -> north. */
 export interface TerrainImageTile { file: string; x_min_m: number; x_max_m: number; y_min_m: number; y_max_m: number }
 export interface TerrainInfo {
@@ -413,6 +447,7 @@ class SimConnection {
   course: Course | null = null;
   race: RaceTrack | null = null;
   terrain: TerrainInfo | null = null; // 🏔 hills / a real place (null = flat ground)
+  openworld: OpenWorldInfo | null = null; // 🌍 the endless countryside (null = off)
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
@@ -463,6 +498,7 @@ class SimConnection {
       if (msg.course !== undefined) this.course = msg.course as Course | null;
       if (msg.race !== undefined) this.race = msg.race as RaceTrack | null;
       if (msg.terrain !== undefined) this.terrain = msg.terrain as TerrainInfo | null;
+      if (msg.openworld !== undefined) this.openworld = msg.openworld as OpenWorldInfo | null;
       if (msg.message) this.addLog(msg.type === 'error' ? 'error' : 'info', msg.message);
       this.bump();
     };

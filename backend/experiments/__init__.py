@@ -10,6 +10,7 @@ from .exploration import EXPERIMENT as EXPLORATION
 from .mass_thrust import EXPERIMENT as MASS_THRUST
 from .missions import EXPERIMENT as MISSIONS
 from .photogrammetry import EXPERIMENT as PHOTOGRAMMETRY
+from .visual_odometry import EXPERIMENT as VISUAL_ODOMETRY
 from .pid_tuning import EXPERIMENT as PID_TUNING
 from .precision_landing import EXPERIMENT as PRECISION_LANDING
 from .sensor_noise import EXPERIMENT as SENSOR_NOISE
@@ -19,7 +20,7 @@ from .wind import EXPERIMENT as WIND
 
 EXPERIMENTS: dict[str, Experiment] = {
     e.id: e for e in (THRUST_TAKEOFF, MASS_THRUST, ATTITUDE, PID_TUNING, WIND, SENSOR_NOISE, MISSIONS, SURVEY, PRECISION_LANDING, CROP_HEALTH,
-                 AGILE, ESTIMATORS, EXPLORATION, DEPTH_CAMERA, PHOTOGRAMMETRY)
+                 AGILE, ESTIMATORS, EXPLORATION, DEPTH_CAMERA, PHOTOGRAMMETRY, VISUAL_ODOMETRY)
 }
 
 

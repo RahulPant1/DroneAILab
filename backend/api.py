@@ -80,6 +80,7 @@ from .ai.ollama_client import AIError, AIOffline, OllamaClient
 from .experiments import EXPERIMENTS, ExperimentError, get_experiment
 from .sim import builder, terrain
 from .sim.config import GAIN_LIMITS, LIMITS, PRESETS, ConfigError, DroneConfig, get_preset, validate_config
+from .autonomy import openworld
 from .autonomy.live import MissionSim
 from .voice import commands as voice
 from .voice import stt
@@ -419,6 +420,21 @@ def _battery_from(body: dict) -> BatteryConfig | None:
         raise HTTPException(400, "battery needs numbers: cells, capacity_mah.") from None
 
 
+@app.get("/api/openworld")
+def openworld_info() -> dict:
+    """🌍 The open world's sizes, surface names and landmarks."""
+    return openworld.info()
+
+
+@app.get("/api/openworld/chunks")
+def openworld_chunks(cx: int, cy: int, r: int = 3) -> list[dict]:
+    """🌍 The chunks around chunk (cx, cy): a (2r+1)² square, r at most 6. The same seed always gives the same
+    chunks, so the browser can ask for any of them, in any order."""
+    if not 0 <= r <= 6 or abs(cx) > 10_000 or abs(cy) > 10_000:
+        raise HTTPException(400, "r must be 0-6 and the chunk within 10 000 chunks of home.")
+    return [openworld.chunk(cx + i, cy + j).to_dict() for j in range(-r, r + 1) for i in range(-r, r + 1)]
+
+
 @app.get("/api/terrain")
 def terrain_list() -> list[dict]:
     """🏔 Places to fly over: the built-in hills + anything downloaded with backend.terrain_fetch."""
@@ -649,9 +665,11 @@ def handle_message(session: MissionSim, msg) -> dict | None:
                     "race": session.race_info(), "message": "Reset."}
         text = session.command(cmd, **args)
         if cmd == "terrain":
-            return {"type": "course", "course": None, "race": None, "terrain": session.terrain_info(), "message": text}
-        if cmd in ("course", "mission", "race", "plan", "agile", "explore"):
-            out = {"type": "course", "course": session.course_info(), "race": session.race_info(), "message": text}
+            return {"type": "course", "course": None, "race": None, "terrain": session.terrain_info(),
+                    "openworld": session.openworld_info(), "message": text}
+        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld"):
+            out = {"type": "course", "course": session.course_info(), "race": session.race_info(),
+                   "openworld": session.openworld_info(), "message": text}
             if session.terrain is None:
                 out["terrain"] = None  # a course / race is on flat ground
             return out
@@ -665,7 +683,8 @@ async def ws_sim(ws: WebSocket) -> None:
     """One live simulation per browser tab. It stops when the tab disconnects."""
     await ws.accept()
     session = MissionSim(get_preset("basic"))
-    outbox: list[dict] = [{"type": "config", "config": session.config.to_dict(), "course": None, "race": None, "message": "Connected."}]
+    outbox: list[dict] = [{"type": "config", "config": session.config.to_dict(), "course": None, "race": None,
+                           "openworld": None, "message": "Connected."}]
 
     voice_tasks: set[asyncio.Task] = set()
 
