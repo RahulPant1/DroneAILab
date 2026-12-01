@@ -22,6 +22,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from backend.sim.pilot import CRUISE_SPEEDS_M_S
 from backend.autonomy.agile import METHOD_NAMES as AGILE_NAMES
 from backend.autonomy.explore import LOCAL_PLANNERS, LOCALISATION, WORLDS as EXPLORE_WORLDS
 from backend.autonomy.formation import SHAPE_NAMES
@@ -60,6 +61,8 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "precision_land": ("on the farm: land on the nearest pad using the camera", True),
     "wind": ("set the wind (speed_m_s 0-10, from north/east/south/west)", False),
     "lidar": ("lidar on or off (on)", False),
+    "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
+    "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
     "sensors": ("realistic noisy sensors on or off (on)", False),
     "reset": ("put the drone back on the ground at the start", True),
 }
@@ -69,6 +72,9 @@ NUMBER_WORDS = {"zero": 0, "one": 1, "a": 1, "an": 1, "two": 2, "three": 3, "fou
                 "twenty": 20, "thirty": 30, "forty five": 45, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90,
                 "half": 0.5, "a hundred and eighty": 180, "one hundred and eighty": 180, "hundred and eighty": 180,
                 "three hundred and sixty": 360}
+
+
+SPEED_LEVELS = ("cine", "normal", "fast", "sport")  # matches CRUISE_SPEEDS_M_S (and the UI's 🐢 🚶 🚀 ⚡)
 
 
 class VoiceError(ValueError):
@@ -99,6 +105,8 @@ def context(session) -> dict:
         "lidar": bool(session.lidar_on),
         "sensors": bool(session.sim.estimator is not None),
         "wingmen": session.formation.count,
+        "cruise_m_s": session.cruise_m_s,
+        "openworld": bool(getattr(session, "openworld", False)),
         "shape": session.formation.shape,
     }
 
@@ -115,6 +123,8 @@ def available(action: str, ctx: dict) -> str | None:
         return "Take off first."
     if action in ("move", "turn", "go_home") and not ctx["flying"]:
         return "Take off first."
+    if action == "travel" and not ctx.get("openworld"):
+        return "Flying to a landmark works in the open world: say 'open world' or pick 🌍 first."
     return None
 
 
@@ -157,6 +167,20 @@ QUICK = [
     (re.compile(r"^(?:lidar|laser) (on|off)$|^turn (on|off) (?:the )?(?:lidar|laser)$"),
      lambda m: {"action": "lidar", "on": (m.group(1) or m.group(2)) == "on"}),
     (re.compile(r"^(?:no wind|calm|wind off|stop the wind|turn off (?:the )?wind)$"), lambda m: {"action": "wind", "speed_m_s": 0.0}),
+    # 🚁 open world: fly by itself to a landmark
+    (re.compile(r"^(?:go|fly|take me|bring me|travel|head|lets go|let s go) (?:over )?to (?:the )?"
+                r"(windmill|water tower|tower|radio mast|mast|lighthouse|light house|castle|big wheel|ferris wheel|wheel)$"),
+     lambda m: {"action": "travel", "place": {"water tower": "water_tower", "tower": "water_tower", "radio mast": "mast",
+                                               "light house": "lighthouse", "big wheel": "wheel", "ferris wheel": "wheel"}
+                .get(m.group(1), m.group(1))}),
+    # 🐇 flying speed, like a drone's mode switch (Cine / Normal / Fast / Sport)
+    (re.compile(r"^(?:go |fly |be )?(?:a bit |a little |1 bit |1 little )?(?:faster|quicker)$|^speed up$|^(?:more|full) speed$|^hurry(?: up)?$"),
+     lambda m: {"action": "speed", "change": 1}),
+    (re.compile(r"^(?:go |fly |be )?(?:a bit |a little |1 bit |1 little )?(?:slower)$|^slow down$|^(?:less speed|careful|gently)$"),
+     lambda m: {"action": "speed", "change": -1}),
+    (re.compile(r"^(?:(cine|slow|normal|fast|sport|turbo|top) (?:mode|speed)|(top|max|maximum) speed)$"),
+     lambda m: {"action": "speed", "level": {"slow": "cine", "turbo": "sport", "top": "sport", "max": "sport",
+                                              "maximum": "sport"}.get(m.group(1) or m.group(2), m.group(1) or m.group(2))}),
     # 🦆 friends (wingmen): one more / one fewer / none, relative to how many are flying now
     (re.compile(r"^(?:add|bring|call|get)(?: me)? (?:a|one|another|1)(?: more)? (?:friend|wingman|drone|buddy)$"
                 r"|^(?:more|another) (?:friend|friends|wingman|wingmen)$"),
@@ -387,6 +411,24 @@ def check(action: dict, ctx: dict) -> dict:
         a["from"] = action.get("from") if action.get("from") in COMPASS else "west"
     elif name in ("lidar", "sensors"):
         a["on"] = bool(action.get("on", True))
+    elif name == "travel":
+        from backend.autonomy.openworld import LANDMARK_BY_ID
+        if action.get("place") not in LANDMARK_BY_ID:
+            raise VoiceError("I know these places: " + ", ".join(lm.name for lm in LANDMARK_BY_ID.values()) + ".")
+        a["place"] = action["place"]
+    elif name == "speed":
+        now = float(ctx.get("cruise_m_s", CRUISE_SPEEDS_M_S[0]))
+        i = min(range(len(CRUISE_SPEEDS_M_S)), key=lambda k: abs(CRUISE_SPEEDS_M_S[k] - now))
+        if action.get("level") in SPEED_LEVELS:
+            j = SPEED_LEVELS.index(action["level"])
+        else:
+            j = i + (1 if float(action.get("change", 1)) > 0 else -1)
+            if j >= len(CRUISE_SPEEDS_M_S):
+                raise VoiceError(f"That's already top speed: {CRUISE_SPEEDS_M_S[-1]:g} metres a second.")
+            if j < 0:
+                raise VoiceError(f"That's already the slowest: {CRUISE_SPEEDS_M_S[0]:g} metres a second.")
+        a["speed_m_s"] = CRUISE_SPEEDS_M_S[j]
+        a["level"] = SPEED_LEVELS[j]
     return a
 
 
@@ -426,6 +468,11 @@ def describe(a: dict) -> str:
         return "calm air" if a["speed_m_s"] == 0 else f"wind {a['speed_m_s']:g} m/s from the {a['from']}"
     if n in ("lidar", "sensors"):
         return f"{n} {'on' if a['on'] else 'off'}"
+    if n == "speed":
+        return f"{a['level']} speed, {a['speed_m_s']:g} metres a second"
+    if n == "travel":
+        from backend.autonomy.openworld import LANDMARK_BY_ID
+        return f"fly to {LANDMARK_BY_ID[a['place']].name} by itself"
     return ACTIONS[n][0]
 
 
@@ -436,6 +483,12 @@ def to_messages(a: dict, session) -> list[dict]:
         return [{"cmd": n}]
     if n == "takeoff":
         return [{"cmd": "takeoff", "alt_m": a["height_m"]}]
+    if n == "travel":
+        from backend.autonomy.openworld import LANDMARK_BY_ID
+        lm = LANDMARK_BY_ID[a["place"]]
+        return [{"cmd": "travel", "x_m": lm.x_m, "y_m": lm.y_m, "label": lm.name}]
+    if n == "go_home" and getattr(session, "openworld", False):  # 🌍 over the trees, not through them
+        return [{"cmd": "travel", "x_m": 0.0, "y_m": 0.0, "label": "home"}]
     if n in ("move", "turn", "go_home", "height"):
         sp = session.pilot.sp
         est = session.sim.estimate.pos_m
@@ -484,6 +537,8 @@ def to_messages(a: dict, session) -> list[dict]:
         return [{"cmd": "sensors", "enabled": a["on"], "noise_scale": 1.0}]
     if n == "reset":
         return [{"cmd": "reset"}]
+    if n == "speed":
+        return [{"cmd": "cruise", "speed_m_s": a["speed_m_s"]}]
     if n == "farm_plan":
         return [{"cmd": "plan", "spec": a["spec"]}]  # the spec is added after the farm planner ran
     raise VoiceError(f"I can't do '{n}' yet.")
@@ -498,6 +553,12 @@ def short_word(a: dict) -> str:
         return f"{a['height_m']:g} metres!"
     if n == "turn":
         return "Turning around!" if a["degrees"] >= 170 else f"Turning {a['direction']}!"
+    if n == "speed":
+        return f"{a['level'].capitalize()} speed!"
+    if n == "travel":
+        return "On my way!"
+    if n == "formation":
+        return f"{a['count']} friends!" if a["count"] else "Bye friends!"
     return {"takeoff": "Taking off!", "land": "Landing!", "hover": "Stopping!", "go_home": "Going home!",
             "reset": "Reset!", "lidar": "OK!", "wind": "OK!"}.get(n, "OK!")
 
@@ -536,6 +597,8 @@ def _after(a: dict, ctx: dict) -> dict:
         c["flying"] = True
     elif n == "formation":
         c.update(wingmen=a["count"], shape=a["shape"])
+    elif n == "speed":
+        c["cruise_m_s"] = a["speed_m_s"]
     return c
 
 

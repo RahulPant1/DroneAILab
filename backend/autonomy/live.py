@@ -42,6 +42,7 @@ from backend.vision import flow as flowcam
 from backend.vision import places as placemem
 
 from . import openworld
+from . import travel as travelmod
 from .formation import SHAPE_NAMES, Formation, LeaderInfo
 from .mission import PLANNERS, SCENARIOS, MissionError, scenario_mission
 from .planner import PlanningError, plan_route
@@ -102,6 +103,11 @@ class MissionSim(RealtimeSim):
         self._loop_seen = 0
         self._loop_sent = -1
         self._flow_sent_s = -1.0
+        self.travel: travelmod.Traveller | None = None  # 🚁 "fly me there" autopilot (travel.py)
+        self.coins_got: set[str] = set()  # 🪙 collected in this open world (kept across resets, like a game)
+        self.coin_score = 0
+        self._coins_version = 0
+        self._coins_sent = -1
         self.openworld = False  # 🌍 the endless countryside (openworld.py); off = the usual empty field
         self._ow_collider = openworld.Collider()
         self._ow_step = 0
@@ -128,6 +134,7 @@ class MissionSim(RealtimeSim):
             self.race.restart()  # Reset = try the race again
         self._race_prev_pos = None
         self.prec_lander = None
+        self.travel = None
         self.agile, self.agile_phase = None, None
         self.explorer, self.explore_phase = None, None
         self._camera_img, self._camera_next_s, self._camera_sent_s = None, 0.0, -1.0
@@ -337,6 +344,8 @@ class MissionSim(RealtimeSim):
             self._terrain_version += 1
         self.openworld = bool(on)
         self._ow_collider = openworld.Collider()
+        self.coins_got, self.coin_score = set(), 0
+        self._coins_version += 1
         self.reset()
         if not on:
             return "Back to the empty field."
@@ -465,12 +474,76 @@ class MissionSim(RealtimeSim):
                 self.pilot.message = msg
                 return True
         if what is None:
+            self._collect_coins(x, y, z)
             return False
         self._hit_wall(s)
         msg = f"💥 Hit {what} at {z:.1f} m up. Motors stopped. Climb higher, or go around."
         self.notices.append(msg)
         self.pilot.message = msg
         return True
+
+    def _collect_coins(self, x: float, y: float, z: float) -> None:
+        """🪙 Fly through a coin (or a landmark's ⭐) to collect it. Judged on the TRUE position."""
+        for cid, cx, cy, cz, value in self._ow_collider.coins_near(x, y):
+            if cid not in self.coins_got and (cx - x) ** 2 + (cy - y) ** 2 + (cz - z) ** 2 < openworld.COIN_RADIUS_M**2:
+                self.coins_got.add(cid)
+                self.coin_score += value
+                self._coins_version += 1
+                if value > 1:
+                    self.notices.append(f"⭐ A star! +{value}. Score {self.coin_score}.")
+
+    # ---- 🚁 travel: "fly me there" (travel.py) ----
+
+    def start_travel(self, x_m, y_m, label: str | None = None) -> str:
+        """Fly to (x, y) by itself: safe height over everything on the way, straight there, down at the end."""
+        if not self.openworld:
+            raise ValueError("Fly-me-there travel is for the 🌍 open world (it uses the world's map).")
+        x, y = float(x_m), float(y_m)
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError("Pick a spot on the ground.")
+        if self.gps_settle_left_s() > 0:
+            return self.pilot._say("Wait for the GPS to settle first.")
+        if self.follower is not None:
+            self._take_over()
+        self.prec_lander = None
+        if self.agile_phase is not None:
+            self.agile, self.agile_phase = None, None
+        if self.explorer is not None and self.explore_phase in ("takeoff", "explore"):
+            self.explore_phase = "stopped"
+        est = self.sim.estimate
+        sx, sy = float(est.pos_m[0]), float(est.pos_m[1])
+        p = travelmod.plan((sx, sy), (x, y), openworld.boxes_near)
+        start_alt = float(est.pos_m[2]) if not self.state.on_ground else 0.0
+        self.travel = travelmod.Traveller(p, start_alt, self.cruise_m_s, label or f"({x:.0f}, {y:.0f})")
+        self.pilot.mode = "mission"
+        over = f", over {p.tallest} ({p.tallest_m:.0f} m)" if p.tallest else ""
+        around = f" It goes round {', '.join(p.detours)}: too tall to fly over." if p.detours else ""
+        msg = (f"🚁 Flying to {self.travel.label}: {p.length_m:.0f} m at {p.cruise_alt_m:.0f} m up{over}, "
+               f"{self.travel.speed:g} m/s.{around} Any key or button takes over.")
+        self.pilot.message = msg
+        return msg
+
+    def _travel_setpoint(self, s: State, dt_s: float) -> Setpoint:
+        tr = self.travel
+        if self.failsafe_active():
+            self.travel = None
+            self.notices.append("🚁 Travel stopped: no position (GPS lost).")
+            return self.apply_failsafe(self.pilot.update(self.sim.estimate, dt_s, s))
+        sp = tr.setpoint(self.sim.estimate, s.time_s, dt_s, float(self.pilot.sp.yaw_rad))
+        if self._check_openworld(s):  # crashed into something (or a splash)
+            self.travel = None
+            self.pilot.mode = "idle"
+            self.pilot.sp.armed = False
+            sp.armed = False
+            return sp
+        self.pilot.sp.yaw_rad = sp.yaw_rad  # keep the nose where the route pointed it
+        if tr.phase == "arrived":
+            self.travel = None
+            self.pilot.hover(self.sim.estimate)
+            msg = f"📍 Arrived at {tr.label} in {tr.snapshot(0, 0, s.time_s)['seconds']:.0f} s."
+            self.pilot.message = msg
+            self.notices.append(msg)
+        return sp
 
     def _openworld_boxes(self, x: float, y: float, r_m: float) -> list:
         return [b for b, _ in openworld.boxes_near(x, y, r_m)] if self.openworld else []
@@ -897,6 +970,9 @@ class MissionSim(RealtimeSim):
             sp.armed = False
 
     def abort_autopilot(self) -> None:
+        if self.travel is not None:
+            self.travel = None
+            self.notices.append("🚁 Travel stopped by the battery failsafe.")
         if self.prec_lander is not None:
             self.prec_lander = None
             self.pilot.mode = "hover"
@@ -941,6 +1017,8 @@ class MissionSim(RealtimeSim):
             if not s.on_ground and s.pos_m[2] > 0.5 * float(self.agile_plan.points[0][2]):
                 self.pilot.mode = "hover"
             return sp
+        if self.travel is not None:
+            return self._travel_setpoint(s, dt_s)
         if self.agile_phase is not None:
             if self.failsafe_active():
                 self._end_agile(self.pilot.sp, finished=False)
@@ -1044,6 +1122,18 @@ class MissionSim(RealtimeSim):
                 text += (" 🗺 Note: lidar scan matching (SLAM) needs the Kalman filter, so it is paused: without GPS the "
                          "position will now drift. Pick Kalman (EKF) again to bring it back.")
             return text
+        if cmd == "travel":
+            return self.start_travel(args.get("x_m"), args.get("y_m"), args.get("label"))
+        if cmd == "goto_point" and self.openworld:
+            # in the open world, a spot further than the lidar map reaches = travel there over the top
+            x, y = float(args.get("x_m", 0.0)), float(args.get("y_m", 0.0))
+            if math.hypot(x - float(self.state.pos_m[0]), y - float(self.state.pos_m[1])) > GOTO_MAX_M:
+                return self.start_travel(x, y)
+        if self.travel is not None and (cmd in ("hover", "land", "target", "takeoff", "goto_point")
+                                        or (cmd == "sticks" and any(float(args.get(k, 0)) for k in ("forward", "left", "up", "yaw")))):
+            self.travel = None
+            self.pilot.hover(self.sim.estimate)
+            self.notices.append("🚁 You have the controls.")
         if cmd == "goto_point":
             return self.start_goto(args.get("x_m"), args.get("y_m"), str(args.get("mode", "3d")), args.get("safe_alt_m"))
         if cmd == "explore":
@@ -1080,6 +1170,14 @@ class MissionSim(RealtimeSim):
         snap["ground"] = self._ground_name()  # 🌍 what's under the drone in the open world
         snap["flow"] = self._flow_snapshot()
         snap["loop"] = self._loop_snapshot()
+        snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
+        if self.openworld:
+            snap["coins"] = {"score": self.coin_score, "got_n": len(self.coins_got), "version": self._coins_version}
+            if self._coins_version != self._coins_sent:  # the collected list only when it changed
+                snap["coins"]["got"] = sorted(self.coins_got)
+                self._coins_sent = self._coins_version
+        else:
+            snap["coins"] = None
         if self.terrain:
             x, y, z = (float(v) for v in self.state.pos_m)
             snap["terrain_agl_m"] = round(z - self.terrain.height(x, y), 2)  # height above the ground below

@@ -215,3 +215,27 @@ def test_add_and_remove_a_friend_by_voice():
     for n, change in ((4, 1), (0, -1)):
         with pytest.raises(VoiceError):
             check({"action": "formation", "change": change}, {**ctx, "wingmen": n})
+
+
+def test_faster_slower_and_modes_by_voice():
+    from backend.voice.commands import VoiceError, check, quick_parse, short_word, to_messages
+    ctx = {"flying": True, "wingmen": 0, "cruise_m_s": 4.0, "scene": "empty playground", "course": None, "race": None}
+    fast = check(quick_parse("go faster")[0], ctx)
+    assert fast["speed_m_s"] == 8.0 and short_word(fast) == "Fast speed!"
+    assert to_messages(fast, None) == [{"cmd": "cruise", "speed_m_s": 8.0}]
+    assert check(quick_parse("slow down")[0], ctx)["speed_m_s"] == 1.5
+    assert check(quick_parse("sport mode")[0], ctx)["speed_m_s"] == 12.0
+    with pytest.raises(VoiceError):
+        check({"action": "speed", "change": 1}, {**ctx, "cruise_m_s": 12.0})
+
+
+def test_go_to_a_landmark_by_voice_in_the_open_world():
+    from backend.voice.commands import VoiceError, check, quick_parse, to_messages
+    a = quick_parse("take me to the castle")[0]
+    assert a == {"action": "travel", "place": "castle"}
+    ctx = {"flying": False, "wingmen": 0, "openworld": True, "scene": "x", "course": None, "race": None}
+    msg = to_messages(check(a, ctx), None)[0]
+    assert msg["cmd"] == "travel" and msg["label"] == "the Castle"
+    assert quick_parse("fly to the water tower")[0]["place"] == "water_tower"
+    with pytest.raises(VoiceError):
+        check(a, {**ctx, "openworld": False})

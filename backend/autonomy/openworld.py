@@ -32,6 +32,10 @@ CHUNK_M = 64.0
 CELL_M = 2.0  # surface grid
 CELLS = int(CHUNK_M / CELL_M)  # 32 x 32 per chunk
 RANGE_M = 5000.0  # the pilot may fly this far from home (the world itself never ends)
+COIN_TRAIL_CHANCE = 0.35  # share of chunks with a trail of coins
+COIN_RADIUS_M = 1.4  # fly this close (centre to centre) to collect one
+STAR_ABOVE_M = 4.0  # each landmark's ⭐ floats this far above its top
+STAR_VALUE = 10
 HOME_CLEAR_M = 30.0  # nothing grows on the take-off meadow
 
 # surface codes (the frontend has the same table)
@@ -166,9 +170,10 @@ class Chunk:
     trees: list[tuple[float, float, float, float, float]] = field(default_factory=list)  # x, y, height, crown r, shade
     houses: list[tuple] = field(default_factory=list)  # x, y, w (east), d (north), wall h, roof h, colour 0-1, ridge_ew
     boxes: list[tuple[Box, str]] = field(default_factory=list)  # for collisions, with what it is
+    coins: list[tuple[str, float, float, float, int]] = field(default_factory=list)  # id, x, y, z, value (🪙 1, ⭐ 10)
 
     def to_dict(self) -> dict:
-        return {"cx": self.cx, "cy": self.cy,
+        return {"cx": self.cx, "cy": self.cy, "coins": [[c[0], round(c[1], 2), round(c[2], 2), round(c[3], 2), c[4]] for c in self.coins],
                 "surface": base64.b64encode(np.ascontiguousarray(self.surface).tobytes()).decode("ascii"),
                 "trees": [[round(v, 2) for v in t] for t in self.trees],
                 "houses": [[round(v, 2) if isinstance(v, float) else v for v in h] for h in self.houses]}
@@ -294,6 +299,23 @@ def chunk(cx: int, cy: int) -> Chunk:
     for lm in LANDMARKS:
         if x0 <= lm.x_m < x0 + CHUNK_M and y0 <= lm.y_m < y0 + CHUNK_M:
             c.boxes.extend((b, lm.name) for b in lm.boxes)
+            c.coins.append((f"star_{lm.id}", lm.x_m, lm.y_m, lm.height_m + STAR_ABOVE_M, STAR_VALUE))  # ⭐ on top
+
+    # 🪙 coin trails: some chunks have a short line of coins floating a few metres up, clear of everything solid
+    rc = _rng(13, cx, cy)
+    if rc.random() < COIN_TRAIL_CHANCE and math.hypot(x0 + 32, y0 + 32) > 20:
+        sx, sy = x0 + 10 + rc.random() * 44, y0 + 10 + rc.random() * 44
+        ang = rc.random() * 2 * math.pi
+        z = 2.5 + rc.random() * 3.0
+        n = int(rc.integers(4, 8))
+        for k in range(n):
+            x, y = sx + math.cos(ang) * 2.5 * k, sy + math.sin(ang) * 2.5 * k
+            zk = z + 1.2 * math.sin(k * 0.9)  # a gentle wave, like a game
+            if any(b.distance_2d(x, y) < 1.5 and zk < b.height_m + 1.0 for b, _ in c.boxes):
+                continue
+            if _lake_value(np.array([x]), np.array([y]))[0] < 0:
+                zk = max(zk, 3.0)  # over the lake: still collectable, but don't make them dive
+            c.coins.append((f"c{cx}_{cy}_{k}", x, y, zk, 1))
     return c
 
 
@@ -326,6 +348,12 @@ class Collider:
         self._key: tuple[int, int] | None = None
         self._lo = self._hi = np.zeros((0, 3))
         self._what: list[str] = []
+        self._coins: list[tuple[str, float, float, float, int]] = []
+
+    def coins_near(self, x: float, y: float) -> list[tuple[str, float, float, float, int]]:
+        """The coins of the 3 x 3 chunks around (x, y) (same cache as the obstacles)."""
+        self.hit(x, y, 1e9)  # refresh the cache if the drone changed chunk (z far up: no obstacle hit)
+        return self._coins
 
     def hit(self, x: float, y: float, z: float) -> str | None:
         key = chunk_of(x, y)
@@ -335,6 +363,7 @@ class Collider:
             self._lo = np.array([[b.x_min, b.y_min, 0.0] for b, _ in near]).reshape(-1, 3)
             self._hi = np.array([[b.x_max, b.y_max, b.height_m] for b, _ in near]).reshape(-1, 3)
             self._what = [w for _, w in near]
+            self._coins = [cn for ch in chunks_around(x, y, 1) for cn in ch.coins]
         if not self._what:
             return None
         p = np.array([x, y, z])

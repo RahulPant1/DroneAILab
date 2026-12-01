@@ -25,6 +25,18 @@ Above 3 m/s the keys don't just move a target point any more. They tell the cont
 
 Watch out: the Windmill is 17 m tall and the Radio Mast 60 m. Fly at 10 m straight at them and you hit them. Height matters as much as direction.
 
+## 🚁 Fly me there (autopilot travel)
+Press **🚁 Fly me there** on a quest, click the ground (further than 40 m) or **click the minimap**. Or say "go to the windmill"; in the open world, "come home" also travels this way. The drone then flies by itself, like a real drone's *Fly to* or ArduPilot's RTL:
+1. **Plan:** the straight line to the target. Find the tallest thing within 6 m of it; the cruise height is that plus 5 m (at least 8 m). Something too tall to fly over (the 60 m Radio Mast) gets a detour point beside it.
+2. **Climb** on the spot, **cruise** at your chosen speed (at least 4 m/s, speeding up and slowing down gently), **come down** to 3 m above whatever is at the target.
+
+Any key or button takes over. A glowing beam marks the target, and the blue line is the planned route.
+
+## 🪙 Coins and ⭐ stars
+Trails of coins float a few metres up all over the countryside. Each landmark has a big star above its top, worth 10. Fly through them to collect them. You'll hear a ding, and the score is in the 📍 line.
+- The simulator judges a catch on the drone's TRUE position, so with the GPS off and the camera drifting, you can miss a coin you *think* you're flying through.
+- A trip *to* a landmark ends hovering just under its star, so "Fly me there" collects it.
+
 ## Try this
 1. Find all six landmarks. Which order is quickest?
 2. Switch the GPS off and use 👁 optical flow (lesson 33). Can you still find the Windmill? Watch the ghost drone drift, and whether the quest arrow still points the right way. It points from where the drone *thinks* it is.

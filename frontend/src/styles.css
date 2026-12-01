@@ -524,3 +524,9 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-friends button { font-size: 20px; width: 34px; height: 34px; padding: 0; border-radius: 10px; background: #2a5fa8; border: 1px solid #4cc9f0; }
 .play-friends button:disabled { opacity: 0.35; }
 .play-friends-n { min-width: 18px; text-align: center; font-size: 19px; }
+.speed-picker { display: inline-flex; gap: 3px; }
+.speed-picker .on { background: #06d6a0; color: #0f1420; }
+.nav-travel { margin-top: 8px; justify-content: space-between; }
+.nav-fly-me { background: #2a5fa8; border: 1px solid #4cc9f0; font-size: 15px; padding: 6px 14px; }
+.nav-score { color: #ffd166; }
+.nav-map-canvas { cursor: crosshair; }

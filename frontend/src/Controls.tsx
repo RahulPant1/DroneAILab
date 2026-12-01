@@ -1,5 +1,6 @@
 // Flight buttons, keyboard nudges, a "fly to" box, and the mission bar (course + autopilot).
 
+import SpeedPicker, { SPEEDS, setSpeed, stepSpeed } from './Speed';
 import { useEffect, useRef, useState } from 'react';
 import FieldMap from './FieldMap';
 import MissionPlanner from './MissionPlanner';
@@ -17,7 +18,8 @@ const MOVE_KEYS: Record<string, [keyof Sticks, number]> = {
 };
 type Sticks = { forward: number; left: number; up: number; yaw: number };
 
-/** One-press shortcuts: T take off, L land, H hover, P pause/resume, Enter = race again (only in a race). */
+/** One-press shortcuts: T take off, L land, H hover, P pause/resume, 1-4 / + / - flying speed,
+ *  Enter = race again (only in a race). */
 function pressShortcut(code: string, takeoffAltM: number): boolean {
   const s = sim.latest;
   if (!s) return false;
@@ -35,6 +37,15 @@ function pressShortcut(code: string, takeoffAltM: number): boolean {
       return true;
     case 'KeyP':
       sim.send(s.paused ? 'resume' : 'pause');
+      return true;
+    case 'Digit1': case 'Digit2': case 'Digit3': case 'Digit4':
+      setSpeed(SPEEDS[Number(code.slice(5)) - 1].m_s); // 🐇 like a real drone's mode switch
+      return true;
+    case 'Equal': case 'NumpadAdd':
+      stepSpeed(1);
+      return true;
+    case 'Minus': case 'NumpadSubtract':
+      stepSpeed(-1);
       return true;
     case 'Enter':
     case 'NumpadEnter':
@@ -125,6 +136,7 @@ export default function Controls({ follow, setFollow, onLearn, onOpenLog }: { fo
         <button disabled={offline || !flying} onClick={() => sim.send('hover')} title="Stop and hold the current position">⏸ Hover here</button>
         <button disabled={offline || !(flying || s?.mode === 'land')} onClick={() => sim.send('land')}>🛬 Land</button>
         <span className="spacer" />
+        <label className="inline">🐇 <SpeedPicker current={s?.cruise_m_s} compact disabled={offline} /></label>
         <label className="inline" title="Run the simulation faster than real time (handy for long surveys)">
           ⏩
           <select value={s?.time_scale ?? 1} disabled={offline} onChange={(e) => sim.send('speed', { factor: Number(e.target.value) })}>

@@ -4,13 +4,34 @@
 // heading mark, then fly.
 
 import { useEffect, useRef, useState } from 'react';
-import { owArea, SURFACE_RGB } from './OpenWorld';
+import { navTarget, owArea, SURFACE_RGB } from './OpenWorld';
 import { sim, useSimUi, useThrottledState, type Landmark } from './sim';
 
-const SPEEDS: [number, string][] = [[1.5, '🐢'], [4, '🐇'], [8, '🚀'], [12, '⚡']];
 const FOUND_M = 25; // within this distance (horizontally) = found it
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DIR_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+/** A short "ding" (WebAudio, no sound files): a coin. Two notes for a star. */
+let audio: AudioContext | null = null;
+function ding(star: boolean): void {
+  try {
+    audio = audio ?? new AudioContext();
+    const notes = star ? [988, 1319, 1568] : [1319, 1760];
+    notes.forEach((f, i) => {
+      const o = audio!.createOscillator(), g = audio!.createGain();
+      const t0 = audio!.currentTime + i * 0.07;
+      o.frequency.value = f;
+      o.type = 'square';
+      g.gain.setValueAtTime(0.06, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
+      o.connect(g).connect(audio!.destination);
+      o.start(t0);
+      o.stop(t0 + 0.16);
+    });
+  } catch {
+    /* no sound: fine */
+  }
+}
 
 /** Compass heading of the nose: degrees clockwise from north (the sim's yaw is counter-clockwise from east). */
 export function headingDeg(yawRad: number): number {
@@ -180,7 +201,20 @@ function MiniMap({ marks, target, headingUp, rangeM }: { marks: Target[]; target
     const id = window.setInterval(draw, 100);
     return () => window.clearInterval(id);
   }, [marks, target, headingUp, rangeM]);
-  return <canvas ref={ref} width={220} height={220} className="nav-map-canvas" />;
+  const click = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const s = sim.latest, el = ref.current;
+    if (!s || !el) return;
+    const r = el.getBoundingClientRect();
+    let dx = ((e.clientX - r.left) / r.width - 0.5) * el.width, dy = ((e.clientY - r.top) / r.height - 0.5) * el.height;
+    if (headingUp) { // undo the map's turn
+      const a = (headingDeg(s.euler_rad[2]) * Math.PI) / 180;
+      [dx, dy] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+    }
+    const ppm = el.width / (2 * rangeM);
+    sim.send('travel', { x_m: s.pos_m[0] + dx / ppm, y_m: s.pos_m[1] - dy / ppm, label: 'the spot on the map' });
+  };
+  return <canvas ref={ref} width={220} height={220} className="nav-map-canvas" onClick={click}
+    title="Click the map: the drone flies there by itself (up to a safe height, across, and down)." />;
 }
 
 /** 🛰 / 👁 Where the drone's position comes from: GPS, the flow camera, both, or nothing (dead reckoning). */
@@ -238,6 +272,13 @@ export default function NavHud() {
   useEffect(() => {
     if (!targetId && auto) setTargetId(auto.id); // lock the quest: it mustn't switch as the drone moves
   }, [targetId, auto]);
+  navTarget.current = target && openworld ? { x: target.x_m, y: target.y_m } : null;
+  const score = s?.coins?.score ?? 0;
+  const lastScore = useRef(score);
+  useEffect(() => {
+    if (score > lastScore.current) ding(score - lastScore.current > 1);
+    lastScore.current = score;
+  }, [score]);
 
   useEffect(() => {
     if (!s || !target || s.on_ground) return;
@@ -278,6 +319,21 @@ export default function NavHud() {
             <span className="muted">You're heading {pad3(heading)}°. {how}</span>
           </span>
         </div>
+        <div className="nav-quest-row nav-travel">
+          {s.travel ? (
+            <>
+              <span>🚁 <b>{{ climb: 'Climbing', cruise: 'Flying', descend: 'Coming down', arrived: 'Arrived' }[s.travel.phase]}</b> to {s.travel.label}
+                {s.travel.phase === 'cruise' && <> · {Math.round(s.travel.remaining_m)} m · ~{Math.round(s.travel.eta_s)} s</>}
+                <br /><span className="muted">at {s.travel.cruise_alt_m} m up{s.travel.tallest ? `, over ${s.travel.tallest}` : ''}</span></span>
+              <button className="play-small" onClick={() => sim.send('hover')} title="Stop here and fly it yourself">✋ I'll fly</button>
+            </>
+          ) : (
+            <button className="play-small nav-fly-me" onClick={() => sim.send('travel', { x_m: target.x_m, y_m: target.y_m, label: target.name })}
+              title="The drone flies there by itself: up to a height above everything on the way, straight across, and down. Or click the ground or the minimap.">
+              🚁 Fly me there
+            </button>
+          )}
+        </div>
         <div className="nav-quest-pick">
           <select value={target.id} onChange={(e) => { setTargetId(e.target.value); setSince(s.t_s); }}>
             {marks.map((m) => <option key={m.id} value={m.id}>{found.includes(m.id) ? '⭐ ' : ''}{m.icon} {m.name}</option>)}
@@ -297,15 +353,9 @@ export default function NavHud() {
         <div className="nav-where">
           📍 {ns}, {ew} of home · {z.toFixed(1)} m up · {speed.toFixed(1)} m/s
           {s.ground && <> · over <b>{s.ground}</b></>}
+          {s.coins && <> · <b className="nav-score">🪙 {s.coins.score}</b></>}
         </div>
         <NavSources />
-        <div className="nav-speed" title="How fast the keys fly. Above 3 m/s the drone is in 'sport mode': the controller is told the speed. Letting go stops it, but it needs room to stop!">
-          {SPEEDS.map(([v, icon]) => (
-            <button key={v} className={`play-small ${s.cruise_m_s === v ? 'on' : ''}`} onClick={() => sim.send('cruise', { speed_m_s: v })}>
-              {icon} {v} m/s
-            </button>
-          ))}
-        </div>
       </div>
       <div className="nav-map">
         <MiniMap marks={marks} target={target} headingUp={headingUp} rangeM={rangeM} />

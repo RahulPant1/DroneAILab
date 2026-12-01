@@ -6,6 +6,7 @@ import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
 import FlowView from './FlowView';
 import NavHud from './NavHud';
+import SpeedPicker from './Speed';
 import { RaceHud } from './RaceView';
 import Scene from './Scene';
 import { sim, useSimUi, useThrottledState } from './sim';
@@ -24,7 +25,7 @@ const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
 // The keys, and what to say for the same thing (one word is enough; add a number for metres: "left 3")
 const CHEATS: [string, string][] = [
   ['T', 'take off'], ['W ↑', 'forward'], ['S ↓', 'back'], ['A ←', 'left'], ['D →', 'right'], ['R', 'up'], ['F', 'down'],
-  ['Q', 'turn left'], ['E', 'turn right'], ['H', 'stop'], ['L', 'land'], ['', 'much higher'], ['', 'go to 20 metres'], ['', 'come home'], ['', 'add a friend'], ['', 'turn around'],
+  ['Q', 'turn left'], ['E', 'turn right'], ['H', 'stop'], ['L', 'land'], ['', 'much higher'], ['', 'go to 20 metres'], ['', 'come home'], ['', 'add a friend'], ['1-4', 'faster / slower'], ['', 'turn around'],
 ];
 
 /** 🦆 Friends (wingmen) that fly with you: − sends one home, + brings one more (0 to 4). */
@@ -96,6 +97,7 @@ export default function Play({ armLength }: { armLength: number }) {
             </span>
           )}
           <span className="spacer" />
+          <SpeedPicker current={s?.cruise_m_s} disabled={v.offline} />
           <span className="play-small play-lights" title="Like real aircraft: a red light on the left side, green on the right">
             <b style={{ color: '#ef476f' }}>● left</b> <b style={{ color: '#06d6a0' }}>● right</b>
           </span>

@@ -12,6 +12,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { sim, type Landmark, type OpenWorldInfo, type OwChunk } from './sim';
 
+/** 🎯 The quest's current target (set by NavHud), for the beam. */
+export const navTarget: { current: { x: number; y: number } | null } = { current: null };
+
 export const LOAD_RADIUS = 5; // chunks each way: an 11 × 11 square (704 m across for 64 m chunks)
 const PX_PER_CELL = 3; // ground texture pixels per 2 m surface cell (0.67 m per pixel)
 
@@ -31,6 +34,7 @@ export interface OwArea {
   codes: Uint8Array; // n × n, row 0 = south
   trees: number[][];
   houses: number[][];
+  coins: [string, number, number, number, number][]; // id, x, y, z, value (1 = 🪙, 10 = ⭐)
 }
 
 /** The loaded square of chunks, shared with the minimap (a tiny store: no React context needed). */
@@ -47,14 +51,16 @@ function assemble(info: OpenWorldInfo, chunks: OwChunk[], cx: number, cy: number
   const per = info.cells, side = 2 * LOAD_RADIUS + 1, n = side * per;
   const codes = new Uint8Array(n * n);
   const trees: number[][] = [], houses: number[][] = [];
+  const coins: OwArea['coins'] = [];
   for (const c of chunks) {
     const ox = (c.cx - cx + LOAD_RADIUS) * per, oy = (c.cy - cy + LOAD_RADIUS) * per;
     const s = decode(c.surface);
     for (let r = 0; r < per; r++) codes.set(s.subarray(r * per, (r + 1) * per), (oy + r) * n + ox);
     trees.push(...c.trees);
     houses.push(...c.houses);
+    coins.push(...(c.coins ?? []));
   }
-  return { version, cx, cy, n, x0: (cx - LOAD_RADIUS) * info.chunk_m, y0: (cy - LOAD_RADIUS) * info.chunk_m, cellM: info.cell_m, codes, trees, houses };
+  return { version, cx, cy, n, x0: (cx - LOAD_RADIUS) * info.chunk_m, y0: (cy - LOAD_RADIUS) * info.chunk_m, cellM: info.cell_m, codes, trees, houses, coins };
 }
 
 /** A small repeatable hash in [0, 1) for integer pixel coordinates (world-locked texture noise). */
@@ -478,6 +484,117 @@ function HomePad() {
   );
 }
 
+/** 🪙 Coins and ⭐ stars: spinning, bobbing, gone once collected (the backend judges that on the true position). */
+function Coins({ coins }: { coins: OwArea['coins'] }) {
+  const small = useMemo(() => coins.filter((c) => c[4] === 1), [coins]);
+  const big = useMemo(() => coins.filter((c) => c[4] > 1), [coins]);
+  const coinRef = useRef<THREE.InstancedMesh>(null!);
+  const starRef = useRef<THREE.InstancedMesh>(null!);
+  const star = useMemo(() => {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 0.45 : 1.0, a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i) shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      else shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false });
+    g.translate(0, 0, -0.15);
+    return g;
+  }, []);
+  const m = useMemo(() => new THREE.Matrix4(), []);
+  const q = useMemo(() => new THREE.Quaternion(), []);
+  const spin = useMemo(() => new THREE.Quaternion(), []);
+  const Z = useMemo(() => new THREE.Vector3(0, 0, 1), []);
+  // a cylinder's axis is y (horizontal here: the coin already stands upright); the star is drawn flat in x-y, so stand
+  // it up first (turn about x). Then both spin about the vertical (ENU z).
+  const standStar = useMemo(() => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2), []);
+  const p = useMemo(() => new THREE.Vector3(), []);
+  const sc = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const t = sim.latest?.t_s ?? 0;
+    const got = sim.coinsGot;
+    const place = (mesh: THREE.InstancedMesh, list: OwArea['coins'], size: number, stand: THREE.Quaternion | null) => {
+      list.forEach(([id, x, y, z], i) => {
+        const hide = got.has(id);
+        spin.setFromAxisAngle(Z, t * 2.5 + i);
+        q.copy(spin);
+        if (stand) q.multiply(stand);
+        p.set(x, y, z + 0.15 * Math.sin(t * 2 + i));
+        sc.setScalar(hide ? 0 : size);
+        m.compose(p, q, sc);
+        mesh.setMatrixAt(i, m);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    if (coinRef.current) place(coinRef.current, small, 1, null);
+    if (starRef.current) place(starRef.current, big, 1.6, standStar);
+  });
+  return (
+    <group userData={{ noShadow: true }}>
+      {small.length > 0 && (
+        <instancedMesh ref={coinRef} args={[undefined, undefined, small.length]} frustumCulled={false} userData={{ noShadow: true }}>
+          <cylinderGeometry args={[0.45, 0.45, 0.1, 20]} />
+          <meshStandardMaterial color="#ffd166" metalness={0.6} roughness={0.25} emissive="#7a5a00" emissiveIntensity={0.4} />
+        </instancedMesh>
+      )}
+      {big.length > 0 && (
+        <instancedMesh ref={starRef} args={[star, undefined, big.length]} frustumCulled={false} userData={{ noShadow: true }}>
+          <meshStandardMaterial color="#ffe14d" metalness={0.4} roughness={0.3} emissive="#ffb703" emissiveIntensity={0.8} />
+        </instancedMesh>
+      )}
+    </group>
+  );
+}
+
+/** 🎯 A tall glowing beam over the target (the trip's goal, or the quest's landmark), like a game's waypoint, and the
+ *  planned route of a trip. */
+function TargetBeam() {
+  const beam = useRef<THREE.Group>(null!);
+  const route = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+    return g;
+  }, []);
+  const routeLine = useRef<THREE.Line>(null!);
+  useFrame(() => {
+    const tr = sim.latest?.travel;
+    const t = tr ? { x: tr.goal[0], y: tr.goal[1] } : navTarget.current;
+    beam.current.visible = !!t;
+    if (t) {
+      beam.current.position.set(t.x, t.y, 0);
+      const k = 1 + 0.08 * Math.sin((sim.latest?.t_s ?? 0) * 4);
+      beam.current.scale.set(k, k, 1);
+    }
+    routeLine.current.visible = !!tr;
+    if (tr) {
+      const a = route.attributes.position as THREE.BufferAttribute;
+      const pts = tr.route.slice(0, 8);
+      pts.forEach(([x, y], i) => a.setXYZ(i, x, y, tr.cruise_alt_m));
+      a.needsUpdate = true;
+      route.setDrawRange(0, pts.length);
+      route.computeBoundingSphere();
+    }
+  });
+  return (
+    <group>
+      <group ref={beam}>
+        <mesh position={[0, 0, 60]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.6, 0.6, 120, 12, 1, true]} />
+          <meshBasicMaterial color="#ffd166" transparent opacity={0.35} depthWrite={false} side={THREE.DoubleSide} fog={false} />
+        </mesh>
+        <mesh position={[0, 0, 0.1]}>
+          <ringGeometry args={[2.2, 3.0, 40]} />
+          <meshBasicMaterial color="#ffd166" transparent opacity={0.8} depthWrite={false} />
+        </mesh>
+      </group>
+      <line ref={routeLine as never}>
+        <primitive object={route} attach="geometry" />
+        <lineBasicMaterial color="#4cc9f0" transparent opacity={0.8} />
+      </line>
+    </group>
+  );
+}
+
 /** Fetch the square of chunks around the drone whenever it is a chunk or more away from the last centre. */
 function useChunks(info: OpenWorldInfo): OwArea | null {
   const [area, setArea] = useState<OwArea | null>(null);
@@ -526,9 +643,11 @@ export default function OpenWorld({ info }: { info: OpenWorldInfo }) {
           <Ground a={area} cellM={info.cell_m} />
           <Trees key={`t${area.version}`} trees={area.trees} />
           <Houses key={`h${area.version}`} houses={area.houses} />
+          <Coins key={`c${area.version}`} coins={area.coins} />
         </>
       )}
       <HomePad />
+      <TargetBeam />
       <Beacon text="🏠 Home" position={[0, 0, 4]} />
       {info.landmarks.map((l) => {
         const Model = MODELS[l.id];

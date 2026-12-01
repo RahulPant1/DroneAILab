@@ -52,6 +52,8 @@ export interface SimState {
   cruise_m_s: number; // 🐇 how fast the keys fly
   flow: FlowStatus | null; // 👁 camera navigation (null = off)
   loop: LoopStatus | null; // 🔁 loop closure (null = off)
+  travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
+  coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
   agile: AgileStatus | null; // ✈ race autopilot flying (null = off)
   explore: ExploreStatus | null; // 🗺 autonomous exploration (kept after it ends, to show the map)
   formation: FormationStatus | null; // set while wingmen are flying with you
@@ -404,6 +406,21 @@ export interface FlowStatus {
   h?: number;
 }
 
+/** 🚁 Travel (backend/autonomy/travel.py): climb to a safe height, fly there, come down. */
+export interface TravelStatus {
+  label: string;
+  phase: 'climb' | 'cruise' | 'descend' | 'arrived';
+  goal: [number, number];
+  route: [number, number][];
+  cruise_alt_m: number;
+  tallest: string | null;
+  remaining_m: number;
+  eta_s: number;
+  speed_m_s: number;
+  detours: string[];
+  seconds: number;
+}
+
 /** 🔁 Loop closure (backend/vision/places.py): places remembered, loops closed. */
 export interface LoopStatus {
   places: number;
@@ -429,7 +446,7 @@ export interface OpenWorldInfo {
 }
 /** One chunk: surface codes (cells × cells bytes, row 0 = south), trees [x, y, h, crown r, shade],
  *  houses [x, y, w (east), d (north), wall h, roof h, colour 0-1, ridge east-west 1/0]. */
-export interface OwChunk { cx: number; cy: number; surface: string; trees: number[][]; houses: number[][] }
+export interface OwChunk { cx: number; cy: number; surface: string; trees: number[][]; houses: number[][]; coins: [string, number, number, number, number][] }
 
 /** 🏔 Hills or a real downloaded place (backend/sim/terrain.py). Heights in m above home, rows south -> north. */
 export interface TerrainImageTile { file: string; x_min_m: number; x_max_m: number; y_min_m: number; y_max_m: number }
@@ -462,6 +479,7 @@ class SimConnection {
   terrain: TerrainInfo | null = null; // 🏔 hills / a real place (null = flat ground)
   openworld: OpenWorldInfo | null = null; // 🌍 the endless countryside (null = off)
   loopPath: [number, number][] = []; // 🔁 the remembered path (kept between the frames that carry it)
+  coinsGot: Set<string> = new Set(); // 🪙 collected coins (ids), kept between the frames that carry the list
   scenery: Scenery = loadScenery(); // 🌳 grass, sky, trees and shadows, or the plain grid
   cropmaps: CropMap[] = []; // 🌱 from the last survey flown live
   voice: VoiceReply | null = null; // 🎙 the last voice / typed command's answer (seq goes up with each)
@@ -494,6 +512,7 @@ class SimConnection {
       const msg = JSON.parse(event.data);
       if (msg.type === 'state') {
         this.latest = msg as SimState;
+        if (msg.coins?.got) this.coinsGot = new Set(msg.coins.got as string[]);
         if (!msg.loop) this.loopPath = [];
         else if (msg.loop.path) this.loopPath = msg.loop.path;
         if (msg.cropmaps) {
