@@ -11,6 +11,7 @@ data/assistant_log*.jsonl
 .claude/settings.local.json
 data/race_best.json
 data/delivery_best.json
+data/trail_progress.json
 data/recordings/
 external/
 private/

@@ -760,10 +760,11 @@ def handle_message(session: MissionSim, msg) -> dict | None:
         text = session.command(cmd, **args)
         if cmd == "terrain":
             return {"type": "course", "course": None, "race": None, "terrain": session.terrain_info(),
-                    "openworld": session.openworld_info(), "delivery": None, "message": text}
-        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery"):
+                    "openworld": session.openworld_info(), "delivery": None, "trail": None, "message": text}
+        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery", "trail"):
             out = {"type": "course", "course": session.course_info(), "race": session.race_info(),
-                   "openworld": session.openworld_info(), "delivery": session.delivery_info(), "message": text}
+                   "openworld": session.openworld_info(), "delivery": session.delivery_info(),
+                   "trail": session.trail_info(), "message": text}
             if session.terrain is None:
                 out["terrain"] = None  # a course / race is on flat ground
             return out
@@ -778,7 +779,7 @@ async def ws_sim(ws: WebSocket) -> None:
     await ws.accept()
     session = MissionSim(get_preset("basic"))
     outbox: list[dict] = [{"type": "config", "config": session.config.to_dict(), "course": None, "race": None,
-                           "openworld": None, "delivery": None, "message": "Connected."}]
+                           "openworld": None, "delivery": None, "trail": None, "message": "Connected."}]
 
     voice_tasks: set[asyncio.Task] = set()
 

@@ -6,47 +6,16 @@
 import { useEffect, useRef, useState } from 'react';
 import DeliveryPanel from './DeliveryPanel';
 import { navTarget, owArea, SURFACE_RGB } from './OpenWorld';
+import { bearingDeg, dirName, DIRS, headingDeg, pad3, turnHint, wrap180 } from './navmath';
 import { sim, useSimUi, useThrottledState, type Landmark } from './sim';
+import { sfx } from './sounds';
+import { TrailPanel } from './TrailHud';
 
 const FOUND_M = 25; // within this distance (horizontally) = found it
-const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const DIR_WORDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-
 /** A short "ding" (WebAudio, no sound files): a coin. Two notes for a star. */
-let audio: AudioContext | null = null;
 function ding(star: boolean): void {
-  try {
-    audio = audio ?? new AudioContext();
-    const notes = star ? [988, 1319, 1568] : [1319, 1760];
-    notes.forEach((f, i) => {
-      const o = audio!.createOscillator(), g = audio!.createGain();
-      const t0 = audio!.currentTime + i * 0.07;
-      o.frequency.value = f;
-      o.type = 'square';
-      g.gain.setValueAtTime(0.06, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.15);
-      o.connect(g).connect(audio!.destination);
-      o.start(t0);
-      o.stop(t0 + 0.16);
-    });
-  } catch {
-    /* no sound: fine */
-  }
+  sfx(star ? 'star' : 'coin');
 }
-
-/** Compass heading of the nose: degrees clockwise from north (the sim's yaw is counter-clockwise from east). */
-export function headingDeg(yawRad: number): number {
-  return (((90 - (yawRad * 180) / Math.PI) % 360) + 360) % 360;
-}
-
-/** Bearing from (x, y) to (tx, ty): degrees clockwise from north. */
-function bearingDeg(x: number, y: number, tx: number, ty: number): number {
-  return (((Math.atan2(tx - x, ty - y) * 180) / Math.PI) % 360 + 360) % 360;
-}
-
-const wrap180 = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
-const dirName = (deg: number) => DIR_WORDS[Math.round(deg / 45) % 8];
-const pad3 = (deg: number) => String(Math.round(deg) % 360).padStart(3, '0');
 
 function loadFound(): string[] {
   try {
@@ -294,7 +263,11 @@ export default function NavHud() {
     if (!targetId && auto) setTargetId(auto.id); // lock the quest: it mustn't switch as the drone moves
   }, [targetId, auto]);
   const dt = s?.delivery?.target;
-  navTarget.current = dt ? { x: dt.x_m, y: dt.y_m } : target && openworld && !s?.delivery ? { x: target.x_m, y: target.y_m } : null;
+  const tr = s?.trail ?? null; // 🗺 the adventure trail decides the target (and what's hidden)
+  const ts = tr?.step;
+  const trailTarget = ts?.target && ts.kind !== 'gate' && tr?.phase !== 'debrief' && tr?.phase !== 'done' ? ts.target : null;
+  navTarget.current = tr ? (trailTarget ? { x: trailTarget[0], y: trailTarget[1] } : null)
+    : dt ? { x: dt.x_m, y: dt.y_m } : target && openworld && !s?.delivery ? { x: target.x_m, y: target.y_m } : null;
   const score = s?.coins?.score ?? 0;
   const lastScore = useRef(score);
   useEffect(() => {
@@ -303,7 +276,7 @@ export default function NavHud() {
   }, [score]);
 
   useEffect(() => {
-    if (!s || !target || s.on_ground) return;
+    if (!s || !target || s.on_ground || s.trail) return; // (no landmark hunt during the trail)
     if (since === null) setSince(s.t_s);
     const d = Math.hypot(target.x_m - s.pos_m[0], target.y_m - s.pos_m[1]);
     if (d < FOUND_M && target.id !== 'home' && !found.includes(target.id)) {
@@ -321,6 +294,25 @@ export default function NavHud() {
   if (!openworld || !s) return null;
   const [x, y, z] = s.pos_m;
   const heading = headingDeg(s.euler_rad[2]);
+  // 🗺 trail: chapters can hide the map and the landmark labels; the tape shows the trail's target (or, on a compass
+  // leg, a mark at the bearing to fly: like the heading bug on a real aircraft's compass)
+  const hide = tr ? (sim.trail?.chapter.hide ?? []) : [];
+  const noMap = hide.includes('minimap');
+  const tapeMarks: Target[] = hide.includes('beacons') ? [] : tr ? [HOME, ...landmarks] : marks;
+  let tapeTarget: Target | null = target;
+  if (tr) {
+    const leg = ts?.leg;
+    if (leg && !ts?.target) {
+      const b = (leg.bearing_deg * Math.PI) / 180;
+      tapeTarget = { id: 'leg', name: `Fly ${pad3(leg.bearing_deg)}°`, icon: '🔻', x_m: x + 1e5 * Math.sin(b), y_m: y + 1e5 * Math.cos(b) };
+    } else if (trailTarget) {
+      tapeTarget = { id: 'trail', name: ts!.label, icon: ts!.kind === 'balloon' ? '🎈' : ts!.kind === 'land' ? '⛺' : '🎯', x_m: trailTarget[0], y_m: trailTarget[1] };
+    } else {
+      tapeTarget = null;
+    }
+    if (tapeTarget) tapeMarks.push(tapeTarget);
+  }
+  const mapMarks = tr ? tapeMarks.filter((m) => m.id !== 'leg') : marks;
   const ns = y >= 0 ? `${Math.round(y)} m north` : `${Math.round(-y)} m south`;
   const ew = x >= 0 ? `${Math.round(x)} m east` : `${Math.round(-x)} m west`;
   const speed = Math.hypot(s.vel_m_s[0], s.vel_m_s[1]);
@@ -329,7 +321,7 @@ export default function NavHud() {
     const d = Math.hypot(target.x_m - x, target.y_m - y);
     const b = bearingDeg(x, y, target.x_m, target.y_m);
     const turn = wrap180(b - heading);
-    const how = Math.abs(turn) < 8 ? 'Straight ahead: fly forward!' : `Turn ${turn > 0 ? 'right' : 'left'} ${Math.round(Math.abs(turn))}° (${turn > 0 ? 'E' : 'Q'})`;
+    const how = turnHint(turn);
     quest = (
       <div className="nav-quest">
         <div className="nav-quest-title">🧭 Find {target.icon} {target.name}</div>
@@ -368,10 +360,10 @@ export default function NavHud() {
   }
   return (
     <>
-      <CompassTape heading={heading} x={x} y={y} marks={marks} target={target} />
+      <CompassTape heading={heading} x={x} y={y} marks={tapeMarks} target={tapeTarget} />
       {cheer && <div className="nav-cheer">{cheer}</div>}
       <div className="nav-left">
-        {s.delivery ? <DeliveryPanel d={s.delivery} /> : quest}
+        {tr ? <TrailPanel s={s} /> : s.delivery ? <DeliveryPanel d={s.delivery} /> : quest}
         <div className="nav-where">
           📍 {ns}, {ew} of home · {z.toFixed(1)} m up · {speed.toFixed(1)} m/s
           {s.ground && <> · over <b>{s.ground}</b></>}
@@ -379,8 +371,10 @@ export default function NavHud() {
         </div>
         <NavSources />
       </div>
-      <div className="nav-map">
-        <MiniMap marks={marks} target={target} headingUp={headingUp} rangeM={rangeM} />
+      {noMap ? (
+        <div className="nav-map"><div className="nav-nomap">🗺 No map in this chapter.<br />Use the compass and what you can see!</div></div>
+      ) : <div className="nav-map">
+        <MiniMap marks={mapMarks} target={tapeTarget} headingUp={headingUp} rangeM={rangeM} />
         <div className="nav-map-buttons">
           <button className="play-small" onClick={() => setRangeM(Math.max(50, rangeM / 2))} title="Zoom in">＋</button>
           <button className="play-small" onClick={() => setRangeM(Math.min(600, rangeM * 2))} title="Zoom out">－</button>
@@ -390,7 +384,7 @@ export default function NavHud() {
           </button>
           <span className="muted small">{rangeM} m</span>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

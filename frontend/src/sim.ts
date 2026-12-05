@@ -54,6 +54,7 @@ export interface SimState {
   loop: LoopStatus | null; // 🔁 loop closure (null = off)
   travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
   delivery: DeliveryStatus | null; // 📦 delivery missions (null = off)
+  trail: TrailStatus | null; // 🗺 the adventure trail (null = off)
   show: ShowStatus | null; // ✨ a drone light show (null = none)
   weather: Weather; // 🌦 night / fog / rain (what the sensors get, and what you see)
   coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
@@ -469,6 +470,72 @@ export interface DeliveryStatus {
   house_passes: number;
 }
 
+/** 🗺 The adventure trail (backend/games/trail.py). Positions are null for hidden steps until they show up. */
+export interface TrailStepInfo {
+  kind: 'gate' | 'balloon' | 'reach' | 'road' | 'land';
+  label: string;
+  hidden: boolean;
+  x_m: number | null;
+  y_m: number | null;
+  z_m: number | null;
+  heading_deg: number; // gate: the way through (sim angle: 0 = east, 90 = north)
+  radius_m: number;
+}
+export interface TrailChapterInfo {
+  id: string;
+  n: number;
+  icon: string;
+  title: string;
+  skill: string;
+  stars: number;
+  best_s: number | null;
+  locked: boolean;
+  start: [number, number];
+}
+export interface TrailInfo {
+  chapters: TrailChapterInfo[];
+  chapter: {
+    id: string; n: number; icon: string; title: string; skill: string; story: string; tip: string;
+    hide: ('minimap' | 'beacons')[]; ribbon: boolean; start: [number, number]; par_s: number; route_m: number;
+    wind: { speed_m_s: number; from_deg: number; gust_m_s: number } | null;
+    steps: TrailStepInfo[];
+    zones: { name: string; x_m: number; y_m: number; radius_m: number }[];
+  };
+  pop_m: number;
+}
+export interface TrailStar { name: string; got: boolean; why: string }
+export interface TrailDebrief {
+  chapter: string; title: string; icon: string; skill: string; stars: TrailStar[]; n_stars: number; new_best: boolean;
+  facts: string[]; time_s: number; par_s: number; last: boolean;
+}
+export interface TrailStatus {
+  chapter: string;
+  n: number;
+  of: number;
+  phase: 'intro' | 'flying' | 'crashed' | 'debrief' | 'done';
+  step_i: number;
+  steps_n: number;
+  time_s: number;
+  crashes: number;
+  help_used: boolean;
+  zone_entries: number;
+  zone: string | null;
+  checkpoint: string;
+  events: [number, string, string][]; // [seq, kind, text]: gate | pop | reveal | reach | road | land | crash | zone | help | chapter | finish
+  respawn_in_s: number | null;
+  debrief: TrailDebrief | null;
+  step: {
+    kind: TrailStepInfo['kind'];
+    label: string;
+    say: string;
+    revealed: boolean;
+    target: Vec3 | null; // null while hidden
+    heading_deg: number;
+    radius_m: number;
+    leg: { bearing_deg: number; distance_m: number; flown_m: number; off_line_m: number } | null; // a compass leg
+  } | null;
+}
+
 /** 🚁 Travel (backend/autonomy/travel.py): climb to a safe height, fly there, come down. */
 export interface TravelStatus {
   label: string;
@@ -544,6 +611,7 @@ class SimConnection {
   loopPath: [number, number][] = []; // 🔁 the remembered path (kept between the frames that carry it)
   coinsGot: Set<string> = new Set();
   delivery: DeliveryInfo | null = null; // 📦 pads and no-fly zones (sent once)
+  trail: TrailInfo | null = null; // 🗺 the trail's chapters and what to draw (sent when the chapter changes)
   showOn = false; // ✨ a light show is on: the world turns to night
   weather: Weather = CLEAR_WEATHER; // 🌦 (UI-level copy: the 3D world re-renders only when it changes)
   showPaths: number[][] = []; // the current move's plan lines (kept between the frames that carry them)
@@ -617,6 +685,7 @@ class SimConnection {
         if (!ow || !this.openworld || JSON.stringify(ow) !== JSON.stringify(this.openworld)) this.openworld = ow;
       }
       if (msg.delivery !== undefined) this.delivery = msg.delivery as DeliveryInfo | null;
+      if (msg.trail !== undefined) this.trail = msg.trail as TrailInfo | null;
       if (msg.message) this.addLog(msg.type === 'error' ? 'error' : 'info', msg.message);
       this.bump();
     };

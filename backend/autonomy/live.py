@@ -27,6 +27,7 @@ from backend.sim.terrain import Terrain
 from backend.games.delivery import BATTERY as DELIVERY_BATTERY
 from backend.games.delivery import Delivery
 from backend.games.race import TRACKS, Race
+from backend.games import trail as trailmod
 
 from .agile import METHOD_NAMES as AGILE_NAMES
 from .agile import METHODS as AGILE_METHODS
@@ -59,6 +60,8 @@ EXPLORE_MAP_EVERY_S = 0.5  # 🗺 the explorer's map goes to the UI twice a seco
 CAMERA_SEND_EVERY_S = 0.2  # down-camera pictures go to the UI 5 times a second (sim time)
 TERRAIN_CRASH_M_S = 2.5  # 🏔 touching the ground faster than this away from home = a crash (a landing is ~0.5)
 PRECLAND_MAX_DIST_M = 12.0  # 🎯 precision landing needs a pad within this distance
+TRAIL_LOCKED = ("🗺 On the trail you fly it yourself: that's how you learn! Stuck? Press 🆘 Help (it costs this "
+                "chapter's third star).")
 
 
 class MissionSim(RealtimeSim):
@@ -120,6 +123,8 @@ class MissionSim(RealtimeSim):
         self._coins_version = 0
         self._coins_sent = -1
         self.openworld = False  # 🌍 the endless countryside (openworld.py); off = the usual empty field
+        self.trail: trailmod.Trail | None = None  # 🗺 the adventure trail (games/trail.py), open world only
+        self._trail_wind = False  # the trail set the wind (so it calms it again when it ends)
         self._ow_collider = openworld.Collider()
         self._ow_step = 0
         super().__init__(config, seed)
@@ -127,6 +132,11 @@ class MissionSim(RealtimeSim):
     # ---- course ----
 
     def start_state(self) -> State | None:
+        if self.trail is not None:  # 🗺 on the ground at the last checkpoint, facing the next step
+            x, y, yaw = self.trail.respawn_pose
+            s = State.at(0.0, yaw_rad=yaw)
+            s.pos_m[:2] = (x, y)
+            return s
         if self.race:
             s = State.at(0.0)
             s.pos_m[:2] = self.race.track["start"]
@@ -163,6 +173,11 @@ class MissionSim(RealtimeSim):
         self._make_flow_nav()
         self._ow_was_on_ground = True
         self._spawn_formation()
+        if self.trail is not None:
+            msg = self.trail.after_reset()
+            if msg:
+                self.notices.append(msg)
+                self.pilot.message = msg
 
     def _spawn_formation(self, keep_existing: bool = False) -> None:
         """Wingmen start on the ground at their slots around your drone."""
@@ -218,6 +233,7 @@ class MissionSim(RealtimeSim):
         self.terrain = None  # courses are built on flat ground
         self.openworld = False
         self._end_delivery()
+        self._end_trail()
         self.plan = None
         self.explore_args = None
         if scenario_id == FARM_ID:
@@ -244,6 +260,7 @@ class MissionSim(RealtimeSim):
             self.terrain = None
             self.openworld = False
             self._end_delivery()
+            self._end_trail()
             self.explore_args = None
         self.reset()
         if not track_id:
@@ -343,6 +360,7 @@ class MissionSim(RealtimeSim):
         self.terrain = new
         self.openworld = False
         self._end_delivery()
+        self._end_trail()
         self._terrain_version += 1
         self.reset()
         if not new:
@@ -355,6 +373,7 @@ class MissionSim(RealtimeSim):
 
     def load_openworld(self, on: bool) -> str:
         """The endless countryside (on), or back to the empty field (off). Replaces any course, race or terrain."""
+        self._end_trail()  # the trail starts the world itself, then sets itself up again
         if on:
             self.race, self.agile_plan = None, None
             self.course_id, self.mission, self.plan, self.explore_args = None, None, None, None
@@ -493,6 +512,8 @@ class MissionSim(RealtimeSim):
                 msg = "💦 Splash! It came down in the water. Motors off: drones and water don't mix."
                 self.notices.append(msg)
                 self.pilot.message = msg
+                if self.trail is not None:
+                    self.trail.on_crash("the water")
                 return True
         if what is None:
             self._collect_coins(x, y, z)
@@ -501,6 +522,8 @@ class MissionSim(RealtimeSim):
         msg = f"💥 Hit {what} at {z:.1f} m up. Motors stopped. Climb higher, or go around."
         self.notices.append(msg)
         self.pilot.message = msg
+        if self.trail is not None:
+            self.trail.on_crash(what)
         return True
 
     def _collect_coins(self, x: float, y: float, z: float) -> None:
@@ -515,8 +538,10 @@ class MissionSim(RealtimeSim):
 
     # ---- 🚁 travel: "fly me there" (travel.py) ----
 
-    def start_travel(self, x_m, y_m, label: str | None = None) -> str:
+    def start_travel(self, x_m, y_m, label: str | None = None, trail_help: bool = False) -> str:
         """Fly to (x, y) by itself: safe height over everything on the way, straight there, down at the end."""
+        if self.trail_locks_autopilot() and not trail_help:
+            raise ValueError(TRAIL_LOCKED)
         if not self.openworld:
             raise ValueError("Fly-me-there travel is for the 🌍 open world (it uses the world's map).")
         x, y = float(x_m), float(y_m)
@@ -641,6 +666,91 @@ class MissionSim(RealtimeSim):
             self._show_paths_sent = out["scene_index"]
         return out
 
+    # ---- 🗺 the adventure trail (games/trail.py) ----
+
+    def trail_command(self, action: str, chapter=None) -> str:
+        """start [chapter] | go | next | chapter n | retry | help | quit."""
+        if action == "start":
+            self.load_openworld(True)  # also ends any delivery, race, course or old trail
+            self.trail = trailmod.Trail()
+            idx = int(chapter) - 1 if chapter else self.trail.progress["unlocked"] - 1  # the next one to do
+            return self._trail_begin(idx, from_start=True)
+        tr = self.trail
+        if tr is None:
+            raise ValueError("Start the 🗺 Adventure trail first.")
+        if action == "go":
+            tr.go()
+            return ""
+        if action == "chapter":
+            try:
+                idx = int(chapter) - 1
+            except (TypeError, ValueError):
+                raise ValueError("Which chapter? A number.") from None
+            return self._trail_begin(idx, from_start=True)
+        if action == "retry":
+            return self._trail_begin(tr.chapter_i, from_start=True)
+        if action == "next":
+            if tr.phase != "debrief":
+                raise ValueError("Finish this chapter first." if tr.phase != "done" else "That was the last chapter!")
+            flying = self.pilot.sp.armed and not self.state.on_ground
+            return self._trail_begin(tr.chapter_i + 1, from_start=not flying)  # flying: carry on from right here
+        if action == "help":
+            x, y, label = tr.use_help()
+            if self.state.on_ground and not self.pilot.sp.armed and self.gps_settle_left_s() > 0:
+                return "Wait for the GPS to settle first."
+            return "🆘 " + self.start_travel(x, y, label, trail_help=True).replace("🚁 ", "", 1)
+        if action == "quit":
+            self._end_trail()
+            return "🗺 Trail closed. Your stars are saved: pick 🗺 Adventure trail to carry on."
+        raise ValueError("Trail: start, go, next, chapter, retry, help or quit.")
+
+    def _trail_begin(self, index: int, from_start: bool) -> str:
+        msg = self.trail.begin(index, from_start)  # raises for a locked chapter, before anything moves
+        self.travel = None
+        wind = self.trail.chapter.wind
+        if wind is not None:
+            speed, from_deg, gust = wind
+            toward = (from_deg + 180.0) % 360.0
+            self.set_wind(speed, trailmod.compass_to_enu_deg(toward), gust)
+            self._trail_wind = True
+            msg += f" 🌬 Wind {speed:g} m/s from the {trailmod.compass_word(from_deg)}, gusting {gust:g} m/s more."
+        elif self._trail_wind:
+            self.set_wind(0.0, 0.0, 0.0)
+            self._trail_wind = False
+        if from_start:
+            self.reset()  # on the ground at the chapter's start
+        return msg
+
+    def _end_trail(self) -> None:
+        if getattr(self, "trail", None) is None:
+            return
+        self.trail = None
+        if self._trail_wind:
+            self.set_wind(0.0, 0.0, 0.0)
+            self._trail_wind = False
+
+    def trail_locks_autopilot(self) -> bool:
+        """While a chapter is being flown, the kid flies: no "fly me there" or click-to-go (🆘 Help is the way out)."""
+        return self.trail is not None and self.trail.phase in ("intro", "flying", "crashed")
+
+    def trail_info(self) -> dict | None:
+        return self.trail.info() if self.trail is not None else None
+
+    def _update_trail(self, s: State, dt_s: float) -> None:
+        armed = self.pilot.sp.armed or self.travel is not None
+        for msg in self.trail.update(s, dt_s, armed):
+            self.notices.append(msg)
+            self.pilot.message = msg
+
+    def advance(self, wall_dt_s: float) -> int:
+        n = super().advance(wall_dt_s)
+        if self.trail is not None and self.trail.respawn_due():
+            keep = list(self.notices)  # a reset clears the message list: keep the crash message
+            self.travel = None
+            self.reset()  # back on the ground at the last checkpoint (start_state)
+            self.notices = keep + self.notices
+        return n
+
     # ---- 📦 deliveries (games/delivery.py) ----
 
     def start_delivery(self, action: str) -> str:
@@ -648,6 +758,7 @@ class MissionSim(RealtimeSim):
         if action == "start":
             if not self.openworld:
                 self.load_openworld(True)
+            self._end_trail()
             self.set_battery(True, DELIVERY_BATTERY["cells"], DELIVERY_BATTERY["capacity_mah"])
             cfg = self.config
             wh = DELIVERY_BATTERY["cells"] * 3.7 * DELIVERY_BATTERY["capacity_mah"] / 1000.0
@@ -1185,6 +1296,8 @@ class MissionSim(RealtimeSim):
             self.lidar_view.update(s.time_s, s, self.sim.estimate, obstacles)
         if self.race:
             self._update_race(s)
+        if self.trail is not None:
+            self._update_trail(s, dt_s)
         self._no_fly_check(s)
         if self.camera_on and s.time_s >= self._camera_next_s:
             self._camera_next_s = s.time_s + CAMERA_SEND_EVERY_S
@@ -1312,6 +1425,10 @@ class MissionSim(RealtimeSim):
                                    args.get("program"))
         if cmd == "delivery":
             return self.start_delivery(str(args.get("action", "start")))
+        if cmd == "trail":
+            return self.trail_command(str(args.get("action", "start")), args.get("chapter"))
+        if cmd == "goto_point" and self.trail_locks_autopilot():
+            return TRAIL_LOCKED
         if cmd == "travel":
             return self.start_travel(args.get("x_m"), args.get("y_m"), args.get("label"))
         if cmd == "goto_point" and self.openworld:
@@ -1364,6 +1481,7 @@ class MissionSim(RealtimeSim):
         snap["show"] = self._show_snapshot()
         snap["weather"] = self.conditions.to_dict()
         snap["delivery"] = self.delivery.snapshot(100.0 * b.soc if b else None) if self.delivery else None
+        snap["trail"] = self.trail.snapshot() if self.trail is not None else None
         snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
         if self.openworld:
             snap["coins"] = {"score": self.coin_score, "got_n": len(self.coins_got), "version": self._coins_version}

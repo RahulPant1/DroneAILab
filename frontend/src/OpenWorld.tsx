@@ -11,6 +11,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { sim, useSimUi, type Landmark, type OpenWorldInfo, type OwChunk } from './sim';
+import TrailView from './TrailView';
 
 /** 🎯 The quest's current target (set by NavHud), for the beam. */
 export const navTarget: { current: { x: number; y: number } | null } = { current: null };
@@ -700,6 +701,8 @@ function useChunks(info: OpenWorldInfo): OwArea | null {
 
 export default function OpenWorld({ info }: { info: OpenWorldInfo }) {
   const area = useChunks(info);
+  const { trail } = useSimUi();
+  const noLabels = !!trail?.chapter.hide.includes('beacons'); // 🗺 the clue chapter: find them by sight
   return (
     <group>
       {area && (
@@ -713,13 +716,14 @@ export default function OpenWorld({ info }: { info: OpenWorldInfo }) {
       <HomePad />
       <TargetBeam />
       <DeliveryLayer />
+      <TrailView />
       <Beacon text="🏠 Home" position={[0, 0, 4]} />
       {info.landmarks.map((l) => {
         const Model = MODELS[l.id];
         return (
           <group key={l.id}>
             {Model && <Model {...l} />}
-            <Beacon text={`${l.icon} ${l.name.replace(/^the /, '')}`} position={[l.x_m, l.y_m, l.height_m + 3]} />
+            {!noLabels && <Beacon text={`${l.icon} ${l.name.replace(/^the /, '')}`} position={[l.x_m, l.y_m, l.height_m + 3]} />}
           </group>
         );
       })}

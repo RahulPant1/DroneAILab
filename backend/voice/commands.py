@@ -63,6 +63,7 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "lidar": ("lidar on or off (on)", False),
     "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
     "delivery": ("delivery game: do = start / accept / decline / go (fly to where the parcel is or goes)", False),
+    "trail": ("adventure trail game: do = start / next (chapter) / help (fly to the next step; costs a star) / retry", False),
     "weather": ("night / dusk / day, fog, rain, the drone's light: set = day|dusk|night|fog|rain|storm|clear|light_on|light_off", False),
     "show": ("drone light show: on = start one (hearts, stars, a smiley), off = stop it", False),
     "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
@@ -122,6 +123,7 @@ def context(session) -> dict:
         "cruise_m_s": session.cruise_m_s,
         "openworld": bool(getattr(session, "openworld", False)),
         "delivery": getattr(session, "delivery", None) is not None,
+        "trail": getattr(session, "trail", None) is not None,
         "shape": session.formation.shape,
     }
 
@@ -204,6 +206,13 @@ QUICK = [
      lambda m: {"action": "delivery", "do": "decline"}),
     (re.compile(r"^(?:deliver|take|fly)(?: it| the parcel| the package)?(?: there)?$|^(?:go|fly) to the (?:parcel|pickup|pad|customer)$|^deliver the (?:parcel|package)$"),
      lambda m: {"action": "delivery", "do": "go"}),
+    # 🗺 adventure trail
+    (re.compile(r"^(?:start |play |do |begin )?(?:the |an )?(?:adventure|adventure trail|trail)(?: game)?$|^(?:let s|lets) go on (?:an|the) adventure$"),
+     lambda m: {"action": "trail", "do": "start"}),
+    (re.compile(r"^(?:go to |on to )?(?:the )?next (?:chapter|level)$"), lambda m: {"action": "trail", "do": "next"}),
+    (re.compile(r"^(?:help me|i need help|i m stuck|im stuck|sos|s o s)$"), lambda m: {"action": "trail", "do": "help"}),
+    (re.compile(r"^(?:try (?:it |the chapter |that )?again|restart (?:the |this )?chapter|start (?:the |this )?chapter again)$"),
+     lambda m: {"action": "trail", "do": "retry"}),
     # 🚁 open world: fly by itself to a landmark
     (re.compile(r"^(?:go|fly|take me|bring me|travel|head|lets go|let s go) (?:over )?to (?:the )?"
                 r"(windmill|water tower|tower|radio mast|mast|lighthouse|light house|castle|big wheel|ferris wheel|wheel)$"),
@@ -461,6 +470,13 @@ def check(action: dict, ctx: dict) -> dict:
         if do != "start" and not ctx.get("delivery"):
             raise VoiceError("Start deliveries first: say 'deliveries'.")
         a["do"] = do
+    elif name == "trail":
+        do = action.get("do")
+        if do not in ("start", "next", "help", "retry"):
+            raise VoiceError("For the adventure trail say: adventure, next chapter, help me, or try again.")
+        if do != "start" and not ctx.get("trail"):
+            raise VoiceError("Start the adventure trail first: say 'adventure'.")
+        a["do"] = do
     elif name == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         if action.get("place") not in LANDMARK_BY_ID:
@@ -530,6 +546,9 @@ def describe(a: dict) -> str:
     if n == "delivery":
         return {"start": "start the delivery game", "accept": "accept the job", "decline": "decline the job",
                 "go": "fly to the parcel's pad by itself"}[a["do"]]
+    if n == "trail":
+        return {"start": "start the adventure trail", "next": "go on to the next chapter",
+                "help": "fly to the next step by itself (costs a star)", "retry": "start this chapter again"}[a["do"]]
     return ACTIONS[n][0]
 
 
@@ -549,6 +568,8 @@ def to_messages(a: dict, session) -> list[dict]:
             return [{"cmd": "show", "action": "stop"}]
         return [{"cmd": "show", "action": "start", "n": 25, "method": "hungarian",
                  "program": [{"kind": "heart"}, {"kind": "star"}, {"kind": "smiley"}]}]
+    if n == "trail":
+        return [{"cmd": "trail", "action": a["do"]}]
     if n == "delivery":
         if a["do"] != "go":
             return [{"cmd": "delivery", "action": a["do"]}]
@@ -636,6 +657,8 @@ def short_word(a: dict) -> str:
         return WEATHER_SETS[a["set"]][0]
     if n == "delivery":
         return {"start": "Deliveries!", "accept": "Job accepted!", "decline": "Next job!", "go": "On my way!"}[a["do"]]
+    if n == "trail":
+        return {"start": "Adventure!", "next": "Next chapter!", "help": "Help is coming!", "retry": "Again!"}[a["do"]]
     if n == "formation":
         return f"{a['count']} friends!" if a["count"] else "Bye friends!"
     return {"takeoff": "Taking off!", "land": "Landing!", "hover": "Stopping!", "go_home": "Going home!",
