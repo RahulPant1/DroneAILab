@@ -37,7 +37,7 @@ export function RecordButton() {
       )}
       {r.phase === 'idle' && (
         <label className="rec-opt" title="Also put the sensor views you have open (flow camera, down camera, minimap) into the video, small, on the right">
-          <input type="checkbox" checked={sensors} onChange={(e) => { options.sensors = e.target.checked; setSensors(e.target.checked); }} /> 📡
+          <input type="checkbox" checked={sensors} onChange={(e) => { options.sensors = e.target.checked; setSensors(e.target.checked); }} /> 📡 with sensors
         </label>
       )}
       {(err || r.message) && <span className="scene-attrib">{err || r.message}</span>}

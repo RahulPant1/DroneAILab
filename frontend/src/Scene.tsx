@@ -549,7 +549,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
         />
       )}
       <group rotation={ENU_TO_THREE}>
-        <Axes />
+        {!toy && <Axes />}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
         <CourseLayer />
         <WindArrow />
         <GhostDrone armLength={armLength} />

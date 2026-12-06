@@ -3,8 +3,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { assistantStore, useAssistant } from './assistant';
 import { labApi, type ExperimentDef, type Params, type RunResult } from './lab';
+import { usePath, type PathStage } from './learnPath';
 import PhotoDepth from './PhotoDepth';
 import RunView from './RunView';
+
+/** The experiments grouped under the 🧭 learning path's stages, in learning order (plain list until it loads). */
+function groupByStage(experiments: ExperimentDef[], stages: PathStage[] | null): [string, ExperimentDef[]][] {
+  if (!stages?.length) return [['', experiments]];
+  const byId = new Map(experiments.map((e) => [e.id, e]));
+  const groups: [string, ExperimentDef[]][] = stages.map((st, i) => [
+    `${i + 1} · ${st.icon} ${st.title}`,
+    st.steps.flatMap((s) => s.labs.map((l) => byId.get(l.id)).filter((e): e is ExperimentDef => !!e)),
+  ]);
+  const placed = new Set(groups.flatMap(([, l]) => l.map((e) => e.id)));
+  const rest = experiments.filter((e) => !placed.has(e.id)); // never hide one the path forgot
+  return [...groups.filter(([, l]) => l.length), ...(rest.length ? [['Other', rest] as [string, ExperimentDef[]]] : [])];
+}
 
 function defaults(exp: ExperimentDef): Params {
   return Object.fromEntries(exp.params.map((p) => [p.id, p.default]));
@@ -16,9 +30,11 @@ function runLabel(exp: ExperimentDef, params: Params): string {
   return `${exp.title}${changed.length ? ` (${changed.join(', ')})` : ' (defaults)'}`;
 }
 
-export default function Lab({ onLearn }: { onLearn: (slug: string) => void }) {
+export default function Lab({ onLearn, pick }: { onLearn: (slug: string) => void; pick?: { id: string } | null }) {
   const [experiments, setExperiments] = useState<ExperimentDef[]>([]);
-  const [selected, setSelected] = useState<string>('thrust_takeoff');
+  const [selected, setSelected] = useState<string>(pick?.id ?? 'thrust_takeoff');
+  useEffect(() => { if (pick) setSelected(pick.id); }, [pick]); // 🧭 Learn sent us to this one
+  const stages = usePath(); // the list is grouped by the learning path's stages
   const [params, setParams] = useState<Params>({});
   const [seed, setSeed] = useState(0);
   const [result, setResult] = useState<RunResult | null>(null);
@@ -105,11 +121,16 @@ export default function Lab({ onLearn }: { onLearn: (slug: string) => void }) {
     <div className="lab">
       <aside className="panel exp-list">
         <h2>Experiments</h2>
-        {experiments.map((e) => (
-          <button key={e.id} className={`exp-card ${e.id === selected ? 'active' : ''}`} onClick={() => setSelected(e.id)}>
-            <span className="exp-num">{e.number}</span>
-            <span>{e.title}</span>
-          </button>
+        {groupByStage(experiments, stages).map(([title, list]) => (
+          <div key={title} className="exp-group">
+            {title && <div className="exp-group-title">{title}</div>}
+            {list.map((e) => (
+              <button key={e.id} className={`exp-card ${e.id === selected ? 'active' : ''}`} onClick={() => setSelected(e.id)}>
+                <span className="exp-num">{e.number}</span>
+                <span>{e.title}</span>
+              </button>
+            ))}
+          </div>
         ))}
       </aside>
 

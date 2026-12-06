@@ -4,6 +4,7 @@
   GET  /api/presets          -> drone presets + validation limits
   POST /api/config/validate  -> {valid, problems, derived}
   GET  /api/learn/{slug}     -> a docs/learn/ page as Markdown text
+  GET  /api/learn-path       -> the 🧭 learning path: six stages of lessons + Lab experiments
   WS   /ws/sim               -> live simulation (client sends commands, server streams state ~30 Hz)
                                incl. {"cmd": "course", "scenario": id|null} and {"cmd": "mission", "planner", "cruise_speed_m_s"}
                                and {"cmd": "sitl", "action": start|stop|takeoff|goto|hover|square|rtl|land|compare, ...}
@@ -78,6 +79,7 @@ from .autonomy.mission import PLANNERS, SCENARIOS, MissionError, mission_from_di
 from .sim.environment import EnvConfig
 from .ai.ollama_client import AIError, AIOffline, OllamaClient
 from .experiments import EXPERIMENTS, ExperimentError, get_experiment
+from . import learn_path
 from .sim import builder, terrain
 from .sim.config import GAIN_LIMITS, LIMITS, PRESETS, ConfigError, DroneConfig, get_preset, validate_config
 from .autonomy import openworld
@@ -165,6 +167,11 @@ def validate(body: dict) -> dict:
         return {"valid": False, "problems": [str(exc)], "derived": None}
     problems = validate_config(cfg)
     return {"valid": not problems, "problems": problems, "derived": None if problems else cfg.to_dict()["derived"]}
+
+
+@app.get("/api/learn-path")
+def get_learn_path() -> dict:
+    return learn_path.as_dict()
 
 
 @app.get("/api/learn/{slug}")

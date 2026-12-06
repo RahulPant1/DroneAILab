@@ -420,10 +420,30 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-canvas { flex: 1; min-height: 0; }
 .play-top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; align-items: center; gap: 12px; pointer-events: none; }
 .play-top > * { pointer-events: auto; }
-.play-where { font-size: 20px; font-weight: 700; background: #0f1420cc; padding: 6px 14px; border-radius: 10px; }
-.play-status { font-size: 16px; background: #0f1420cc; padding: 6px 12px; border-radius: 10px; }
-.play-small { font-size: 13px; background: #0f1420cc; padding: 6px 10px; border-radius: 8px; }
-.play-scenes { position: absolute; top: 64px; right: 12px; display: flex; flex-direction: column; gap: 8px; }
+.play-where { font-size: 20px; font-weight: 700; background: #0f1420cc; padding: 6px 14px; border-radius: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; flex-shrink: 1; min-width: 0; }
+.play-status { font-size: 16px; background: #0f1420cc; padding: 6px 12px; border-radius: 10px; white-space: nowrap; }
+.play-small { font-size: 13px; background: #0f1420cc; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+/* 🎬 the scene picker: a pop-up under the top bar, in groups; scrolls on a short screen instead of falling off it */
+.play-picker { position: absolute; top: 56px; right: 12px; z-index: 20; width: min(440px, 94vw); max-height: calc(100% - 285px);
+  overflow-y: auto; background: #0f1420f2; border: 1px solid #3a4a66; border-radius: 14px; padding: 10px 12px; }
+.play-picker-head { display: flex; align-items: center; justify-content: space-between; font-size: 17px; margin-bottom: 8px; }
+.play-picker-group { font-size: 12px; font-weight: 700; color: #9aa5b8; text-transform: uppercase; letter-spacing: 0.06em; margin: 10px 0 5px; }
+.play-picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.play-picker .play-card { min-width: 0; font-size: 15px; padding: 7px 10px; gap: 8px; }
+.play-picker .play-card-icon { font-size: 22px; }
+.play-picker .play-friends { padding: 4px 8px; }
+/* ⚙ menu + the labelled speed group in the top bar */
+.play-group { display: inline-flex; align-items: center; gap: 4px; background: #0f1420cc; border-radius: 8px; padding: 0 0 0 8px; }
+.play-group-label { font-size: 12px; color: #9aa5b8; }
+.play-menu-wrap { position: relative; }
+.play-menu { position: absolute; top: 34px; right: 0; z-index: 30; display: flex; flex-direction: column; gap: 4px; align-items: stretch;
+  background: #0f1420f2; border: 1px solid #3a4a66; border-radius: 10px; padding: 8px; min-width: 250px; }
+.play-menu .play-small { text-align: left; }
+.play-menu-note { font-size: 12px; padding: 4px 6px; color: #c8d0dc; white-space: nowrap; }
+.play-scenes-btn { font-weight: 700; }
+/* the race timer: centred under the top bar in 🎮 Play (top-right was under the buttons) */
+.play .race-hud { top: 56px; right: auto; left: 50%; transform: translateX(-50%); }
 .play-card { display: flex; align-items: center; gap: 10px; font-size: 17px; padding: 10px 16px; min-width: 190px;
   background: #1b2333e6; border: 1px solid #3a4a66; border-radius: 12px; }
 .play-card:hover:not(:disabled) { background: #2a5fa8; }
@@ -443,14 +463,12 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-btn.small { min-width: 0; padding: 14px 16px; }
 .play-keys { font-size: 12px; color: #9aa5b8; background: #0f1420aa; padding: 3px 10px; border-radius: 8px; }
 @media (max-width: 900px) {
-  .play-scenes { top: auto; bottom: 190px; right: 8px; }
   .play-card { min-width: 0; font-size: 14px; padding: 8px 10px; }
   .play-btn { font-size: 17px; padding: 10px 14px; min-width: 0; }
 }
 .play-btn.talk.recording { animation: none; background: #2a5fa8; }
 .play-btn.talk.hearing { background: var(--bad); animation: voice-pulse 0.8s infinite; }
 .play-btn.small.on { background: #06d6a0; color: #0f1420; border-color: #06d6a0; }
-.play-lights b { font-weight: 700; }
 .play-cheats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; max-width: min(1000px, 94vw);
   font-size: 13px; background: #0f1420cc; padding: 5px 12px; border-radius: 10px; }
 .play-cheat kbd { display: inline-block; min-width: 18px; text-align: center; font-size: 11px; padding: 1px 4px; margin-right: 3px;
@@ -509,8 +527,6 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .flow-view canvas { display: block; image-rendering: pixelated; border-radius: 3px; }
 .flow-view div { margin-top: 3px; }
 .play .flow-view { right: 12px; top: 380px; bottom: auto; }
-.play-scenes-toggle { position: absolute; top: 64px; right: 12px; z-index: 2; }
-.play-scenes.folded { top: 104px; z-index: 2; }
 .flow-ok { color: #06d6a0; }
 .flow-bad { color: #ef476f; }
 .nav-nav { background: #0f1420cc; border-radius: 10px; padding: 6px 10px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -640,3 +656,44 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .map-many.bad { stroke: #ef476f; opacity: 0.7; }
 .sw.many-ok { background: #06d6a0; }
 .sw.many-bad { background: #ef476f; margin-left: 6px; }
+
+/* 🧭 Learn: the learning path (LearnPath.tsx) */
+.path-page { max-width: 1050px; margin: 0 auto; padding: 18px 20px 40px; }
+.path-head { display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
+.path-head h2 { margin: 0 0 6px; }
+.path-head p { margin: 0; max-width: 640px; line-height: 1.45; }
+.path-total { min-width: 260px; display: flex; flex-direction: column; gap: 8px; align-items: stretch; font-size: 15px; }
+.path-total b { font-size: 26px; color: var(--good); }
+.path-bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.path-bar span { display: block; height: 100%; background: var(--good); }
+.path-stage { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); margin-bottom: 10px; }
+.path-stage.complete { border-color: color-mix(in srgb, var(--good) 55%, var(--border)); }
+.path-stage-head { width: 100%; display: flex; gap: 14px; align-items: center; text-align: left; background: none; border: none; padding: 12px 14px; }
+.path-stage-icon { font-size: 28px; }
+.path-stage-title { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
+.path-stage-title .muted { font-size: 13px; }
+.path-stage-count { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.path-stage.complete .path-stage-count { color: var(--good); }
+.path-chevron { color: var(--muted); }
+.path-steps { list-style: none; margin: 0; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 4px; }
+.path-step { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 8px; }
+.path-step.next { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.path-step.done .path-lesson { color: var(--muted); }
+.path-tick input { width: 18px; height: 18px; margin-top: 5px; accent-color: var(--good); }
+.path-body { flex: 1; min-width: 0; }
+.path-lesson { font-size: 15px; padding: 2px 0; }
+.path-extra { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; margin-left: 8px; }
+.path-do { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 2px; font-size: 13px; }
+.path-lab { font-size: 13px; padding: 2px 8px; }
+.path-try { color: var(--muted); }
+.lesson-done { display: block; margin-top: 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); cursor: pointer; }
+.lesson-done input { accent-color: var(--good); }
+/* the Lab list grouped by stage */
+.exp-group { display: flex; flex-direction: column; gap: 4px; }
+.exp-group-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 10px 0 2px; }
+/* 🎮 controller help: button letters in the Xbox colours */
+.play-pad kbd { font-weight: 700; }
+.play-pad kbd.pad-A { color: #06d6a0; } .play-pad kbd.pad-B { color: #ef476f; }
+.play-pad kbd.pad-X { color: #4cc9f0; } .play-pad kbd.pad-Y { color: #ffd166; }
+/* keep the help lines clear of the ⏺ Rec / 🌳 Realistic corner on 1366-wide screens */
+.play .play-bottom { bottom: 42px; }

@@ -239,7 +239,7 @@ function NavSources() {
           🔁 {s.loop ? `${s.loop.closures} loops` : 'remember places'}
         </button>
       )}
-      <span>position from: <b>{from}</b></span>
+      {noisy && <span>position from: <b>{from}</b></span>}{/* perfect sensors = nothing to say */}
     </div>
   );
 }

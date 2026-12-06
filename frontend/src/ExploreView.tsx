@@ -14,6 +14,23 @@ const COLORS: [number, number, number, number][] = [
 ];
 const MAX_TRACKED = 8;
 
+/** Write points into a line's / cloud's geometry, growing its buffer when there are more than it holds
+ *  (setFromPoints on an existing geometry can't grow it: three.js warns and keeps the old points). */
+function setPoints(obj: THREE.Line | THREE.Points, pts: [number, number, number][]) {
+  let pos = obj.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!pos || pos.count < pts.length) {
+    obj.geometry.dispose();
+    obj.geometry = new THREE.BufferGeometry();
+    pos = new THREE.BufferAttribute(new Float32Array(Math.max(64, pts.length * 2) * 3), 3);
+    pos.setUsage(THREE.DynamicDrawUsage);
+    obj.geometry.setAttribute('position', pos);
+  }
+  pts.forEach(([x, y, z], i) => pos!.setXYZ(i, x, y, z));
+  pos.needsUpdate = true;
+  obj.geometry.setDrawRange(0, pts.length);
+  obj.geometry.computeBoundingSphere();
+}
+
 function decode(m: ExploreMap): Uint8Array {
   const raw = atob(m.cells);
   const rgba = new Uint8Array(m.nx * m.ny * 4);
@@ -84,9 +101,9 @@ export default function ExploreView() {
     // path + goal at flying height
     const z = sim.latest ? Math.max(0.2, sim.latest.pos_m[2]) : 1.5;
     const alts = e.path_alt && e.path_alt.length === e.path.length ? e.path_alt : null; // 🧗 the planned heights
-    objs.path.geometry.setFromPoints(e.path.map(([x, y], i) => new THREE.Vector3(x, y, alts ? alts[i] : z)));
+    setPoints(objs.path, e.path.map(([x, y], i) => [x, y, alts ? alts[i] : z]));
     objs.cloud.visible = !!e.cloud;
-    if (e.cloud) objs.cloud.geometry.setFromPoints(e.cloud.map(([x, y, h]) => new THREE.Vector3(x, y, h)));
+    if (e.cloud) setPoints(objs.cloud, e.cloud);
     objs.pin.visible = !!e.target && e.phase !== 'arrived';
     if (e.target) objs.pin.position.set(e.target[0], e.target[1], 0);
     objs.goal.visible = !!e.goal && !e.target;

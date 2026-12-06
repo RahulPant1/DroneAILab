@@ -1,5 +1,6 @@
 // Flight buttons, keyboard nudges, a "fly to" box, and the mission bar (course + autopilot).
 
+import { startGamepad, useGamepad } from './gamepad';
 import SpeedPicker, { SPEEDS, setSpeed, stepSpeed } from './Speed';
 import { WeatherPicker } from './Weather';
 import { useEffect, useRef, useState } from 'react';
@@ -103,7 +104,16 @@ export function useKeyboardSticks(takeoffAltM: number): void {
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', release);
+    // 🎮 a game controller flies with the same sticks; its buttons do the same as T / L and the Stop / Home buttons
+    const stopPad = startGamepad((st) => sim.send('sticks', st), (a) => {
+      if (a === 'takeoff') pressShortcut('KeyT', altRef.current);
+      else if (a === 'land') pressShortcut('KeyL', altRef.current);
+      else if (a === 'stop') sim.send('voice', { text: 'stop' });
+      else if (a === 'home') sim.send('voice', { text: 'come home' });
+      else stepSpeed(a === 'faster' ? 1 : -1);
+    });
     return () => {
+      stopPad();
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', release);
@@ -114,6 +124,7 @@ export function useKeyboardSticks(takeoffAltM: number): void {
 export default function Controls({ follow, setFollow, onLearn, onOpenLog }: { follow: boolean; setFollow: (v: boolean) => void; onLearn: (slug: string) => void; onOpenLog: (id: string) => void }) {
   const [alt, setAlt] = useState(2);
   useKeyboardSticks(alt);
+  const pad = useGamepad();
   const { status } = useSimUi();
   const s = useThrottledState(5);
   const [target, setTarget] = useState({ x: 3, y: 0, alt: 2 });
@@ -162,6 +173,7 @@ export default function Controls({ follow, setFollow, onLearn, onOpenLog }: { fo
             <kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd> forward/back · <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> left/right
             {' '}· <kbd>Space</kbd><kbd>Shift</kbd> or <kbd>R</kbd><kbd>F</kbd> up/down · <kbd>Q</kbd><kbd>E</kbd> turn
             <span title="One-press shortcuts: T take off, L land, H hover here, P pause/resume, Enter race again (in a race)"> · <kbd>T</kbd> take off · <kbd>L</kbd> land · <kbd>H</kbd> hover · <kbd>P</kbd> pause{s?.race ? <> · <kbd>Enter</kbd> race again</> : null}</span>
+            {pad && <span title={pad}> · 🎮 left stick up/down + turn, right stick move, A take off, B land, X stop, Y home, LB/RB speed</span>}
           </span>
         )}
         <span className="spacer" />

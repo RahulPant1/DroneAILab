@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
 import FlowView from './FlowView';
+import { useGamepad } from './gamepad';
 import NavHud from './NavHud';
 import Recordings from './Recordings';
 import ShowPanel from './ShowPanel';
@@ -18,17 +19,22 @@ import ChaseCards from './ChaseHud';
 import TrailCards from './TrailHud';
 import { speak, useVoice } from './Voice';
 
-const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
-  { id: 'trail', icon: '🗺', label: 'Adventure trail', run: () => sim.send('trail', { action: 'start' }) },
-  { id: 'chase', icon: '🎯', label: 'Chase', run: () => sim.send('chase', { action: 'start', kind: 'car' }) },
-  { id: 'world', icon: '🌍', label: 'Open world', run: () => sim.send('openworld', { on: true }) },
-  { id: 'delivery', icon: '📦', label: 'Deliveries', run: () => sim.send('delivery', { action: 'start' }) },
-  { id: 'free', icon: '🎈', label: 'Free fly', run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } },
-  { id: 'race', icon: '🏁', label: 'Race rings', run: () => sim.send('race', { track: 'first_flight' }) },
-  { id: 'eight', icon: '♾️', label: 'Figure eight', run: () => sim.send('race', { track: 'figure_eight' }) },
-  { id: 'explore', icon: '🏠', label: 'Explore a house', run: () => sim.send('explore', { world: 'rooms', local: 'dwa', localisation: 'gps', movers: true }) },
-  { id: 'forest', icon: '🌲', label: 'Explore a forest', run: () => sim.send('explore', { world: 'forest', local: 'dwa', localisation: 'gps', movers: false }) },
-  { id: 'hills', icon: '🏔', label: 'Hills', run: () => sim.send('terrain', { id: 'hills' }) },
+type SceneCard = { id: string; icon: string; label: string; tip: string; run: () => void };
+const FREE_FLY: SceneCard = { id: 'free', icon: '🎈', label: 'Free fly', tip: 'Just you, the drone and a big field',
+  run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } };
+// 🎬 the scene picker, in groups (one flat list of 14 didn't fit on a laptop screen)
+const GAMES: SceneCard[] = [
+  { id: 'trail', icon: '🗺', label: 'Adventure trail', tip: '8 chapters from home to Lighthouse Island', run: () => sim.send('trail', { action: 'start' }) },
+  { id: 'chase', icon: '🎯', label: 'Chase', tip: 'Keep a moving car in the camera', run: () => sim.send('chase', { action: 'start', kind: 'car' }) },
+  { id: 'race', icon: '🏁', label: 'Race rings', tip: 'Fly through 3 rings, as fast as you can', run: () => sim.send('race', { track: 'first_flight' }) },
+  { id: 'eight', icon: '♾️', label: 'Figure eight', tip: 'A harder ring race', run: () => sim.send('race', { track: 'figure_eight' }) },
+  { id: 'delivery', icon: '📦', label: 'Deliveries', tip: 'Carry parcels, mind the battery and the no-fly zones', run: () => sim.send('delivery', { action: 'start' }) },
+];
+const EXPLORE: SceneCard[] = [
+  { id: 'world', icon: '🌍', label: 'Open world', tip: 'Fly anywhere: villages, a lake, landmarks, coins', run: () => sim.send('openworld', { on: true }) },
+  { id: 'explore', icon: '🏠', label: 'A house', tip: 'The drone maps a house by itself, with people walking about', run: () => sim.send('explore', { world: 'rooms', local: 'dwa', localisation: 'gps', movers: true }) },
+  { id: 'forest', icon: '🌲', label: 'A forest', tip: 'The drone maps a forest by itself', run: () => sim.send('explore', { world: 'forest', local: 'dwa', localisation: 'gps', movers: false }) },
+  { id: 'hills', icon: '🏔', label: 'Hills', tip: 'Fly over hills: watch your height above the ground', run: () => sim.send('terrain', { id: 'hills' }) },
 ];
 
 // The keys, and what to say for the same thing (one word is enough; add a number for metres: "left 3")
@@ -36,6 +42,9 @@ const CHEATS: [string, string][] = [
   ['T', 'take off'], ['W ↑', 'forward'], ['S ↓', 'back'], ['A ←', 'left'], ['D →', 'right'], ['R', 'up'], ['F', 'down'],
   ['Q', 'turn left'], ['E', 'turn right'], ['H', 'stop'], ['L', 'land'], ['', 'much higher'], ['', 'go to 20 metres'], ['', 'come home'], ['', 'add a friend'], ['1-4', 'faster / slower'], ['', 'turn around'],
 ];
+
+// 🎮 controller buttons, as printed on an Xbox pad (PlayStation: A = ✕, B = ○, X = □, Y = △)
+const PAD_HELP: [string, string][] = [['A', 'take off'], ['B', 'land'], ['X', 'stop'], ['Y', 'come home'], ['LB', 'slower'], ['RB', 'faster']];
 
 /** 🦆 Friends (wingmen) that fly with you: − sends one home, + brings one more (0 to 4). */
 function FriendsCard({ disabled, count, shape }: { disabled: boolean; count: number; shape: string }) {
@@ -63,6 +72,60 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen().catch(() => undefined);
 }
 
+/** 🎬 Pick a scene: grouped cards in a pop-up that scrolls if the screen is short, so nothing falls off the bottom. */
+function ScenePicker({ disabled, places, friends, shape, onShow, onClose }: {
+  disabled: boolean; places: SceneCard[]; friends: number; shape: string; onShow: () => void; onClose: () => void;
+}) {
+  const card = (sc: SceneCard) => (
+    <button key={sc.id} className="play-card" disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
+      <span className="play-card-icon">{sc.icon}</span>{sc.label}
+    </button>
+  );
+  return (
+    <div className="play-picker">
+      <div className="play-picker-head">
+        <b>Where do you want to fly?</b>
+        <button className="play-small" onClick={onClose} title="Close">✕</button>
+      </div>
+      <div className="play-picker-grid">{card(FREE_FLY)}</div>
+      <div className="play-picker-group">🎮 Games</div>
+      <div className="play-picker-grid">{GAMES.map(card)}</div>
+      <div className="play-picker-group">🧭 Explore</div>
+      <div className="play-picker-grid">{[...EXPLORE, ...places].map(card)}</div>
+      <div className="play-picker-group">✨ Fun</div>
+      <div className="play-picker-grid">
+        <button className="play-card" disabled={disabled} title="Up to 50 drones draw pictures in the night sky" onClick={() => { onShow(); onClose(); }}>
+          <span className="play-card-icon">✨</span>Light show
+        </button>
+        <FriendsCard disabled={disabled} count={friends} shape={shape} />
+      </div>
+    </div>
+  );
+}
+
+/** ⚙ The small switches (sound, camera, videos, full screen) in one menu, with words instead of bare icons. */
+function PlayMenu({ sound, setSound, cam, setCam, onVideos, onClose }: {
+  sound: boolean; setSound: (on: boolean) => void; cam: 'behind' | 'free'; setCam: (c: 'behind' | 'free') => void;
+  onVideos: () => void; onClose: () => void;
+}) {
+  return (
+    <div className="play-menu" onMouseLeave={onClose}>
+      <button className="play-small" onClick={() => setSound(!sound)} title="Game sounds and the motors' hum">
+        {sound ? '🔊 Sounds: on' : '🔇 Sounds: off'}
+      </button>
+      <button className="play-small" onClick={() => setCam(cam === 'behind' ? 'free' : 'behind')}
+        title="Turns with the drone: starts behind it, so its left is the screen's left; drag to look from another angle, scroll to zoom. Free: the view doesn't turn when the drone does.">
+        {cam === 'behind' ? '🎥 Camera: turns with the drone' : '🔭 Camera: free'}
+      </button>
+      <button className="play-small" onClick={() => { onVideos(); onClose(); }} title="Your flight videos (record with ⏺ Rec, bottom left)">🎬 My videos</button>
+      <button className="play-small" onClick={() => { toggleFullscreen(); onClose(); }} title="Esc to leave">⛶ Full screen</button>
+      <span className="play-menu-note" title="Like real aircraft">
+        Lights: <b style={{ color: '#ef476f' }}>● red = left</b> · <b style={{ color: '#06d6a0' }}>● green = right</b>
+      </span>
+    </div>
+  );
+}
+
 export default function Play({ armLength }: { armLength: number }) {
   useKeyboardSticks(2);
   const s = useThrottledState(5);
@@ -71,18 +134,25 @@ export default function Play({ armLength }: { armLength: number }) {
   useMotorHum(sound);
   const places = useTerrains().filter((p) => p.downloaded);
   const v = useVoice();
+  const pad = useGamepad(); // 🎮 a controller is connected: show its buttons instead of the keys
   const [cam, setCam] = useState<'behind' | 'free'>('behind');
-  const [scenesOpen, setScenesOpen] = useState(false);
+  const [scenesOpen, setScenesOpen] = useState(true); // 🎬 open at the start: "where do you want to fly?"
+  const [menuOpen, setMenuOpen] = useState(false); // ⚙ sounds, camera, videos, full screen
   const [showOpen, setShowOpen] = useState(false); // ✨ the light-show builder
   const [videosOpen, setVideosOpen] = useState(false); // 🎬 your flight videos
   const showing = !!s?.show && !s.show.done;
   useEffect(() => {
     if (showing) setCam('free'); // the spectators' view (ShowView puts the camera at home, looking east)
-  }, [showing]); // 🌍 in the open world the scene cards fold away (room for the map)
-  const showScenes = (!openworld && !(s?.show && !s.show.done)) || scenesOpen;
+  }, [showing]);
   const flying = !!s && (s.mode === 'takeoff' || s.mode === 'hover' || s.mode === 'mission' || s.mode === 'precland' || (!!s.explore && (s.explore.phase === 'explore' || s.explore.phase === 'takeoff')) || !!s.agile);
-  const where = s?.chase ? `🎯 Chase ${s.chase.icon} ${s.chase.name}` : s?.trail && trail ? `🗺 ${trail.chapter.icon} ${trail.chapter.title}` : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
-  const reply = v.busy || (v.reply ? v.reply.say : 'Press 🎙 and say “take off”!');
+  useEffect(() => {
+    if (flying) setScenesOpen(false); // out of the way once you're in the air
+  }, [flying]);
+  // short, on one line: the panels on the left already give a game's details
+  const where = s?.chase ? '🎯 Chase' : s?.trail && trail ? '🗺 Adventure trail' : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
+  const hint = flying ? 'Press 🎙 Talk and say where to go: “forward 5”, “up”, “come home”' : 'Press 🎙 Talk and say “take off”!';
+  const reply = v.busy || (v.reply ? v.reply.say : hint);
+  const guessOff = s?.est_pos_m ? Math.hypot(s.est_pos_m[0] - s.pos_m[0], s.est_pos_m[1] - s.pos_m[1], s.est_pos_m[2] - s.pos_m[2]) : 0;
   // say "Arrived!" / "Can't get there" out loud
   const spoken = useRef('');
   useEffect(() => {
@@ -107,7 +177,7 @@ export default function Play({ armLength }: { armLength: number }) {
         <CameraView />
 
         <div className="play-top">
-          <span className="play-where">{where}</span>
+          <span className="play-where" title={where}>{where}</span>
           <span className="play-status">
             {s ? (flying ? `✈ flying · ${s.pos_m[2].toFixed(1)} m up` : s.on_ground ? '🛬 on the ground' : '…') : 'connecting…'}
             {s?.terrain_agl_m !== undefined && flying && Math.abs(s.pos_m[2] - s.terrain_agl_m) > 0.5 && (
@@ -118,45 +188,33 @@ export default function Play({ armLength }: { armLength: number }) {
             )}
             {s?.explore && !s.explore.target && ` · mapped ${Math.round(s.explore.coverage * 100)} %`}
           </span>
-          {s?.est_pos_m && (
+          {guessOff >= 0.5 && (
             <span className="play-status play-guess" title="With noisy sensors the drone only GUESSES where it is (the see-through ghost). This is how far its guess is from the truth.">
-              🎯 its guess is <b>{Math.hypot(s.est_pos_m[0] - s.pos_m[0], s.est_pos_m[1] - s.pos_m[1], s.est_pos_m[2] - s.pos_m[2]).toFixed(2)} m</b> off
+              🎯 its guess is <b>{guessOff.toFixed(1)} m</b> off
             </span>
           )}
           <span className="spacer" />
-          <SpeedPicker current={s?.cruise_m_s} disabled={v.offline} />
-          <WeatherPicker compact />
-          <button className="play-small" onClick={() => setSound(!sound)} title="Game sounds and the motors' hum">
-            {sound ? '🔊' : '🔇'}
-          </button>
-          <span className="play-small play-lights" title="Like real aircraft: a red light on the left side, green on the right">
-            <b style={{ color: '#ef476f' }}>● left</b> <b style={{ color: '#06d6a0' }}>● right</b>
+          <span className="play-group" title="How fast W/A/S/D fly, in metres per second. Keys 1-4.">
+            <span className="play-group-label">Speed</span>
+            <SpeedPicker current={s?.cruise_m_s} compact disabled={v.offline} />
           </span>
-          <button className="play-small" onClick={() => setCam(cam === 'behind' ? 'free' : 'behind')}
-            title="Turns with the drone: starts behind it, so its left is the screen's left; drag to look from another angle, scroll to zoom. Free: the view doesn't turn when the drone does.">
-            {cam === 'behind' ? '🎥 Turns with the drone' : '🔭 Free camera'}
-          </button>
-          <button className="play-small" onClick={() => setVideosOpen(true)} title="Your flight videos (record with ⏺ Rec, bottom left)">🎬 Videos</button>
-          <button className="play-small" onClick={toggleFullscreen} title="Full screen (Esc to leave)">⛶ Full screen</button>
-        </div>
-
-        {(openworld || (!!s?.show && !s.show.done)) && (
-          <button className="play-small play-scenes-toggle" onClick={() => setScenesOpen(!scenesOpen)}>
+          <WeatherPicker />
+          <span className="play-menu-wrap">
+            <button className={`play-small ${menuOpen ? 'on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} title="Sounds, camera, your videos, full screen">⚙</button>
+            {menuOpen && <PlayMenu sound={sound} setSound={setSound} cam={cam} setCam={setCam}
+              onVideos={() => setVideosOpen(true)} onClose={() => setMenuOpen(false)} />}
+          </span>
+          <button className={`play-small play-scenes-btn ${scenesOpen ? 'on' : ''}`} onClick={() => { setScenesOpen(!scenesOpen); setMenuOpen(false); }}
+            title="Pick a game or a place to fly">
             🎬 Scenes {scenesOpen ? '▴' : '▾'}
           </button>
+        </div>
+
+        {scenesOpen && (
+          <ScenePicker disabled={v.offline} friends={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'}
+            places={places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], tip: p.title, run: () => sim.send('terrain', { id: p.id }) }))}
+            onShow={() => setShowOpen(true)} onClose={() => setScenesOpen(false)} />
         )}
-        {showScenes && <div className={`play-scenes ${openworld ? 'folded' : ''}`}>
-          <button className="play-card" disabled={v.offline} onClick={() => { setShowOpen(true); setScenesOpen(false); }}>
-            <span className="play-card-icon">✨</span>Light show
-          </button>
-          <FriendsCard disabled={v.offline} count={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'} />
-          {[...SCENES, ...places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], run: () => sim.send('terrain', { id: p.id }) }))].map((sc) => (
-            <button key={sc.id} className="play-card" disabled={v.offline} onClick={() => { sc.run(); setScenesOpen(false); }}>
-              <span className="play-card-icon">{sc.icon}</span>
-              {sc.label}
-            </button>
-          ))}
-        </div>}
 
         <div className="play-bottom">
           <div className={`play-reply ${v.reply?.pending ? 'pending' : ''}`}>
@@ -180,12 +238,21 @@ export default function Play({ armLength }: { armLength: number }) {
             <button className="play-btn stop" disabled={v.offline} onClick={() => v.send('stop')}>✋ Stop</button>
             <button className="play-btn small" onClick={() => sim.send('reset')} title="Back on the ground at the start">↺</button>
           </div>
-          <div className="play-keys">👆 Click the ground: it finds its own way there · drag to look around · scroll to zoom</div>
-          <div className="play-cheats" title="Each key, and what to say instead">
-            {CHEATS.map(([keys, say]) => (
-              <span key={say} className="play-cheat"><kbd>{keys}</kbd> “{say}”</span>
-            ))}
-          </div>
+          <div className="play-keys">👆 Click the ground: it finds its own way there · drag to look around · scroll to zoom
+            {!pad && ' · 🎮 got a game controller? Plug it in and press any button'}</div>
+          {pad ? (
+            <div className="play-cheats play-pad" title={pad}>
+              <span className="play-cheat">🎮 <b>Left stick</b> up / down + turn</span>
+              <span className="play-cheat"><b>Right stick</b> forward / back + sideways</span>
+              {PAD_HELP.map(([b, what]) => <span key={b} className="play-cheat"><kbd className={`pad-${b}`}>{b}</kbd> {what}</span>)}
+            </div>
+          ) : (
+            <div className="play-cheats" title="Each key, and what to say instead">
+              {CHEATS.map(([keys, say]) => (
+                <span key={say} className="play-cheat"><kbd>{keys}</kbd> “{say}”</span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </main>

@@ -13,15 +13,17 @@ import Logs from './Logs';
 import History from './History';
 import Lab from './Lab';
 import Learn from './Learn';
+import LearnPath from './LearnPath';
 import Play from './Play';
 import Scene from './Scene';
 import { api, sim, useSimUi, useThrottledState, type Health } from './sim';
 import Studio from './Studio';
 import Telemetry from './Telemetry';
 
-type TabId = 'fly' | 'lab' | 'history' | 'logs' | 'videos';
+type TabId = 'learn' | 'fly' | 'lab' | 'history' | 'logs' | 'videos';
 
 const TABS: { id: TabId; label: string; ready: boolean; note?: string }[] = [
+  { id: 'learn', label: '🧭 Learn', ready: true },
   { id: 'fly', label: 'Fly', ready: true },
   { id: 'lab', label: 'Lab', ready: true },
   { id: 'history', label: 'History', ready: true },
@@ -51,7 +53,7 @@ function MessageBar() {
 function initialTab(): TabId {
   try {
     const saved = localStorage.getItem('dronelab.tab');
-    if (saved === 'fly' || saved === 'lab' || saved === 'history' || saved === 'logs' || saved === 'videos') return saved;
+    if (saved === 'learn' || saved === 'fly' || saved === 'lab' || saved === 'history' || saved === 'logs' || saved === 'videos') return saved;
   } catch {
     /* storage unavailable */
   }
@@ -64,6 +66,7 @@ export default function App() {
   const [openLogId, setOpenLogId] = useState<string | null>(null); // a log to show when switching to 🩺 Logs
   const [tab, setTabState] = useState<TabId>(initialTab);
   const [learnSlug, setLearnSlug] = useState<string | null>(null);
+  const [labPick, setLabPick] = useState<{ id: string } | null>(null); // 🧭 Learn → open this Lab experiment
   const [follow, setFollow] = useState(true);
   const { open: assistantOpen } = useAssistant();
   const [mode, setModeState] = useState<'play' | 'engineer'>(() => {
@@ -131,7 +134,8 @@ export default function App() {
           <Telemetry onLearn={setLearnSlug} />
         </main>
       )}
-      {!play && tab === 'lab' && <main className="scroll"><Lab onLearn={setLearnSlug} /></main>}
+      {!play && tab === 'learn' && <main className="scroll"><LearnPath onLearn={setLearnSlug} onOpenLab={(id) => { setLabPick({ id }); setTab('lab'); }} /></main>}
+      {!play && tab === 'lab' && <main className="scroll"><Lab onLearn={setLearnSlug} pick={labPick} /></main>}
       {!play && tab === 'history' && <main className="scroll"><History /></main>}
       {!play && tab === 'logs' && <main className="scroll"><Logs initialId={openLogId} /></main>}
       {!play && tab === 'videos' && <main className="scroll"><Recordings /></main>}

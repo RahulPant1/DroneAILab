@@ -120,6 +120,7 @@ export default function TrailView() {
     });
     // a hidden balloon that has just shown up: its position only arrives in the live state
     const r = revealed.current;
+    if (!r) return; // no chapter on screen (the trail ended): nothing is drawn, so nothing to move
     const tgt = st?.step?.target;
     const show = !!(st?.step && st.step.kind === 'balloon' && ch?.steps[i]?.hidden && tgt);
     r.visible = show;

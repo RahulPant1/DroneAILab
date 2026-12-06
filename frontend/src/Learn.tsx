@@ -3,6 +3,7 @@
 // A '## Answers' section is folded behind a "Show answers" button, so learners try the self-check first.
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { setDone, useDone } from './learnPath';
 import { api } from './sim';
 
 const STAR = '\u0001'; // stands in for an escaped \* while we look for bold / italic markers
@@ -75,6 +76,7 @@ function renderBlocks(md: string, keyPrefix: string): ReactNode[] {
 
 export default function Learn({ slug, onClose }: { slug: string; onClose: () => void }) {
   const [md, setMd] = useState<string | null>(null);
+  const done = useDone();
   useEffect(() => {
     api.learn(slug).then((r) => setMd(r.markdown)).catch(() => setMd('# Not found\nThis page does not exist yet.'));
   }, [slug]);
@@ -88,6 +90,12 @@ export default function Learn({ slug, onClose }: { slug: string; onClose: () => 
       <article className="modal" onClick={(e) => e.stopPropagation()}>
         <button className="close" onClick={onClose} aria-label="Close">✕</button>
         {md ? renderMarkdown(md) : <p className="muted">Loading…</p>}
+        {md && (
+          <label className="lesson-done" title="Saved in this browser; see 🔧 Engineer → 🧭 Learn">
+            <input type="checkbox" checked={done.has(slug)} onChange={(e) => setDone(slug, e.target.checked)} />
+            {' '}✔ I can answer this lesson's self-check without looking
+          </label>
+        )}
       </article>
     </div>
   );

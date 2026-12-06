@@ -109,7 +109,7 @@ Found along the way: ArduPilot's GUIDED input shaper has a 5 m/s³ jerk limit (`
 | Terrain (hills, real places) in the physics + realistic 3D scenery | [backend/sim/terrain.py](backend/sim/terrain.py), [backend/terrain_fetch.py](backend/terrain_fetch.py), [frontend/src/World.tsx](frontend/src/World.tsx) |
 | Pre-flight parameter check + log-doctor hardware checks (compass/motors, yaw fight, wobble, cells) | [backend/logdoctor/preflight.py](backend/logdoctor/preflight.py), [backend/sitl/hardware_check.py](backend/sitl/hardware_check.py), [results](docs/results/hardware-checks.md) |
 | Digital twin + starting ArduPilot parameters from a design (checked against 4.7.3) | [backend/sim/apparams.py](backend/sim/apparams.py), [backend/sitl/twin.py](backend/sitl/twin.py), [results](docs/results/twin.md) |
-| Teaching material: 52 lessons with self-checks | [docs/learn/](docs/learn/) |
+| Teaching material: 52 lessons with self-checks, in a six-stage learning path | [docs/learn/](docs/learn/README.md) |
 
 ---
 
@@ -132,6 +132,9 @@ uv pip install --python .venv/bin/python -r backend/requirements-vision.txt
 ./run.sh --lite   # low memory: one Python server (~70 MB RAM) serves the built page
 ```
 Click **Take off** (or press T), then hold W/A/S/D or the arrow keys (move), Space/Shift or R/F (up/down), Q/E (turn). One-press keys: T take off, L land, H hover, P pause, Enter = race again.
+**🎮 Game controller** (Xbox, PlayStation, most USB/Bluetooth pads): plug it in and press any button. Left stick = up/down + turn, right stick = move (proportional, like a real drone remote in mode 2); A take off, B land, X stop, Y come home, LB/RB slower/faster.
+
+**🧭 Where to start learning:** 🔧 Engineer → **🧭 Learn** puts the 52 lessons and 30 Lab experiments in six stages (how a drone flies → control → knowing where you are → autonomy → the real ArduPilot autopilot → beyond quadcopters), with a ✔ for each lesson you've mastered. Same list on GitHub: [docs/learn/README.md](docs/learn/README.md).
 
 - **Courses in 3D:** pick a course (e.g. Box canyon) to put obstacles and waypoint rings in the world; fly it yourself, or pick a planner and press **▶ Fly mission**.
 - **🏁 Rings race:** 4 tracks, a timer and best times (a game, great for kids).
@@ -140,7 +143,7 @@ Click **Take off** (or press T), then hold W/A/S/D or the arrow keys (move), Spa
 - **📡 Lidar** (live) and the **Lidar planner**: 72 laser beams map obstacles the drone doesn't know about; try the *Hidden walls* course.
 - **🌾 Hillside farm** course: fields, buildings, no-fly zones and landing pads. **🧭 Mission planner**: say what to do (local AI) or build the task list by hand, check it, fly it (⏩ speeds up time), then open the **🗺 Field map** (crop health + 🤖 farmer's report); **🎯 Land on pad** with the down camera (picture-in-picture), or GPS only to compare.
 - **🔋 Battery** and **🛠 Build your own drone** (Drone Studio panel): pick frame, motors, props and battery, see weight, thrust-to-weight and flight time, then fly it on its own battery until the low-battery failsafe brings it home.
-- **Lab** tab: thirty guided experiments, from thrust, PID tuning and wind to missions, surveys, precision landing, agile flight, the Kalman filter, exploration, vision, light shows, sensor calibration, the radio link, Monte Carlo robustness, GPS spoofing, system identification, MPC, flight-controller timing, Remote ID and fixed-wing flight, with plots, explanations and "try next" ideas. **History** compares saved runs.
+- **Lab** tab (grouped by the learning path's stages): thirty guided experiments, from thrust, PID tuning and wind to missions, surveys, precision landing, agile flight, the Kalman filter, exploration, vision, light shows, sensor calibration, the radio link, Monte Carlo robustness, GPS spoofing, system identification, MPC, flight-controller timing, Remote ID and fixed-wing flight, with plots, explanations and "try next" ideas. **History** compares saved runs.
 - **🩺 Logs** tab: the flight-log doctor (simulator logs, or upload a real drone's `.BIN`), with a 🤖 local-AI debrief.
 - **💬 Assistant:** the local AI tutor (needs [Ollama](https://ollama.com) with a Gemma model; the app works without it).
 
