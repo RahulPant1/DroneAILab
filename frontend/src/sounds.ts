@@ -89,6 +89,7 @@ export function sfx(kind: Sfx | string): void {
       break;
     case 'reach':
     case 'road':
+    case 'shore':
     case 'land':
       [784, 988, 1175].forEach((f, i) => tone(a, f, t + i * 0.09, 0.22, 'triangle', 0.08));
       break;
@@ -96,6 +97,7 @@ export function sfx(kind: Sfx | string): void {
       tone(a, 160, t, 0.5, 'sawtooth', 0.12, 40);
       noise(a, t, 0.45, 900, 120, 0.3, 'lowpass');
       break;
+    case 'ceiling':
     case 'zone': // a buzzer
       tone(a, 220, t, 0.18, 'square', 0.06);
       tone(a, 220, t + 0.24, 0.18, 'square', 0.06);

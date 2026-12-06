@@ -3,6 +3,8 @@ skill, and the help is taken away bit by bit (the glowing ribbon, then the map, 
 
 Part 1 (chapters 1-5, about 1.4 km): Home -> the Gate Road -> the Water Tower -> compass legs -> the Windmill ->
 clues -> the Castle -> the Windy Valley -> round a village -> Camp, beside the Radio Mast.
+Part 2 (chapters 6-8, about 0.5 km): up the Radio Mast (the height limit, and what climbing costs) -> through a fog
+bank with no GPS (the camera navigates) -> a night flight round the Lighthouse and a landing on its island.
 
 What a chapter is made of (STEPS, done in order):
   - gate:    a big upright hoop; fly through it the way its arrow points (judged like the race's rings).
@@ -10,6 +12,7 @@ What a chapter is made of (STEPS, done in order):
              so you have to get close by heading and distance (a compass leg) or by following clues.
   - reach:   get within radius_m of a place (horizontally, any height): "find the castle's gate".
   - road:    get over a road inside a box: "fly west until you're over a road that runs north-south".
+  - shore:   get over the beach or the water inside a box: "keep going south until you reach the lake".
   - land:    touch down on a pad (within radius_m).
 Every step done is a CHECKPOINT: crash, and you start again on the ground beside the last one, not at home.
 
@@ -30,6 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from backend.autonomy import openworld as W
+from backend.sim.pilot import MAX_FLY_ALT_M
 
 PROGRESS_FILE = Path(__file__).resolve().parents[2] / "data" / "trail_progress.json"
 GATE_RADIUS_M = 2.5  # big hoops: the race's are 0.9 m
@@ -58,7 +62,7 @@ def compass_word(deg: float) -> str:
 class Step:
     """One thing to do. Positions in metres (ENU: x east, y north, z up), from home."""
 
-    kind: str  # gate | balloon | reach | road | land
+    kind: str  # gate | balloon | reach | road | shore | land
     label: str  # short name: "Gate 3", "Balloon", "the Castle gate"
     say: str  # the instruction, in words a kid can read (and the drone can say out loud)
     x_m: float
@@ -122,15 +126,28 @@ class Chapter:
     ribbon: bool = False  # a glowing line through the steps (the training wheels: chapter 1 only)
     wind: tuple[float, float, float] | None = None  # m/s, compass direction it blows FROM, gusts m/s
     zones: bool = False  # village centres are no-fly zones
-    lesson: str = "gates"  # which debrief: gates | compass | clues | wind | zones
+    lesson: str = "gates"  # which debrief: gates | compass | clues | wind | zones | height | fog | night
+    # what the live sim switches on for this chapter (and off again after it):
+    #   battery=(cells, mAh) | sensors="ekf" + flow="flow" + gps=False | weather={light, fog_m, led} | precland=True
+    setup: tuple[tuple[str, object], ...] = ()
+
+    def needs_ground_start(self) -> bool:
+        """Switching the sensors on resets the position estimate: that chapter starts on the ground."""
+        return any(k == "sensors" for k, _ in self.setup)
 
     def route_m(self) -> float:
         pts = [np.array(self.start[:2])] + [np.array([s.x_m, s.y_m]) for s in self.steps]
         return float(sum(np.hypot(*(b - a)) for a, b in zip(pts, pts[1:])))
 
+    def climb_m(self) -> float:
+        """Metres up and down along the route (from the ground, step to step)."""
+        zs = [0.0] + [s.z_m for s in self.steps]
+        return float(sum(abs(b - a) for a, b in zip(zs, zs[1:])))
+
     def par_s(self) -> float:
-        """A generous target time: the route at 2.5 m/s, plus 40 s to look around."""
-        return round(40.0 + self.route_m() / 2.5)
+        """A generous target time: the route at 2.5 m/s, the climbs and descents at the keys' 0.8 m/s, plus 40 s to
+        look around."""
+        return round(40.0 + self.route_m() / 2.5 + max(0.0, self.climb_m() - 12.0) / 0.8)
 
 
 # ---- the route ----
@@ -248,6 +265,60 @@ CHAPTERS: tuple[Chapter, ...] = (
         ),
         zones=True, lesson="zones",
     ),
+    Chapter(
+        "tall_mast", "📡", "The Tall Mast", "Height: the height limit, and what climbing costs",
+        "Part 2 begins! The Radio Mast is 60 m tall. Climb beside it to a balloon at 40 m, then get to the balloon on "
+        "its far side. Your drone now has a battery: watch what climbing costs.",
+        "Hold R to climb (0.8 m/s: it takes a while!), or say \"go to 40 metres\". Your drone can't go above 50 m "
+        "(real drones: 120 m by law), so for the mast it's round, not over. Keep 5 m from the mast: it's thin and "
+        "hard to see.",
+        (-298.0, 122.0, 60.0),
+        (
+            Step("balloon", "the mast balloon", "Climb to the balloon at 40 m, just east of the mast.", -244.0, 150.0, 40.0),
+            Step("balloon", "the far-side balloon", "Now the balloon on the mast's west side, at 30 m. Over the top? "
+                 "Or round?", -258.0, 150.0, 30.0, help_xy=(-258.0, 158.0)),
+            Step("land", "the Fog-edge camp", "Come down and land at the camp south of the mast, where the fog "
+                 "starts.", -250.0, 55.0, 0.0, radius_m=3.0),
+        ),
+        lesson="height", setup=(("battery", (3, 3000.0)),),
+    ),
+    Chapter(
+        "fog_bank", "🌫", "The Fog Bank", "No GPS: flying on the drone's own guess",
+        "Thick fog, and the GPS signal is blocked here (real drones lose GPS near jammers, big buildings and under "
+        "bridges). Your drone navigates with its down-camera (optical flow). The see-through ghost is where it THINKS "
+        "it is.",
+        "Fly 180° (south) for 120 m to a hidden balloon, then on to the lake and land on the beach. Fly above 12 m: "
+        "there are houses and trees in the fog. The distances on the left come from the drone's guess, so they can "
+        "be a little wrong.",
+        (-250.0, 55.0, 180.0),
+        (
+            Step("balloon", "the fog balloon", "Fly 180° (south) for 120 m. A balloon hides in the fog.", -250.0, -65.0,
+                 12.0, hidden=True, reveal_m=25.0, leg=(180.0, 120.0)),
+            Step("shore", "the lake", "Keep going south until you're over the lake's beach.", -250.0, -121.0, 0.0,
+                 hidden=True, reveal_m=0.0, box=(-300.0, -200.0, -140.0, -100.0), help_xy=(-250.0, -121.0)),
+            Step("land", "the Beach camp", "Land on the Beach camp pad, on the sand.", -250.0, -121.0, 0.0,
+                 radius_m=3.0),
+        ),
+        lesson="fog", setup=(("sensors", "ekf"), ("flow", "flow"), ("gps", False), ("weather", {"fog_m": 40.0})),
+    ),
+    Chapter(
+        "night_landing", "🌙", "The Night Landing", "Night flying, and landing on a small pad",
+        "The last chapter! Night has fallen over the Big Lake. Fly a lap of honour round the Lighthouse, through four "
+        "gates, and land on the little pad on its island. That's the end of the trail!",
+        "Follow the lighthouse beam. Switch on the 💡 drone light. To land: hover low over the pad and press L, or let "
+        "🎯 Precision landing use the camera (it sees better with the light on).",
+        (-250.0, -121.0, 120.0),
+        (
+            Step("gate", "Gate 1 (north)", "Gate 1 is north of the Lighthouse: fly through it going west.", -210.0, -168.0,
+                 5.0, 180.0),
+            Step("gate", "Gate 2 (west)", "Round to Gate 2, west of the Lighthouse: go south.", -232.0, -190.0, 5.0, 270.0),
+            Step("gate", "Gate 3 (south)", "Gate 3, south: go east.", -210.0, -212.0, 5.0, 0.0),
+            Step("gate", "Gate 4 (east)", "Gate 4, east: go north.", -188.0, -190.0, 5.0, 90.0),
+            Step("land", "Lighthouse Island", "Land on the island pad, within 1.2 m of the middle.", -205.0, -184.0, 0.0,
+                 radius_m=1.2),
+        ),
+        lesson="night", setup=(("weather", {"light": "night", "led": False}), ("precland", True)),
+    ),
 )
 CHAPTER_IDS = [c.id for c in CHAPTERS]
 
@@ -349,6 +420,16 @@ class ChapterRun:
     max_tilt_deg: float = 0.0
     headwind: list[tuple[float, float]] = field(default_factory=list)  # (ground speed, tilt°) samples
     cross_push_m: float = 0.0  # biggest sideways distance off the gate line in the wind
+    climb_m: float = 0.0  # 🔋 metres climbed, and the battery share it took
+    climb_pct: float = 0.0
+    level_m: float = 0.0  # metres flown level (not climbing), and its battery share
+    level_pct: float = 0.0
+    ceiling_hits: int = 0
+    guess_off_max_m: float = 0.0  # 🌫 biggest distance between where it thought it was and where it was
+    guess_off_water_m: float = 0.0  # ... over the water
+    land_miss_m: float | None = None  # 🌙 how far from the pad's middle it touched down
+    precland_used: bool = False
+    light_at_landing: bool | None = None
 
 
 class Trail:
@@ -373,7 +454,10 @@ class Trail:
         self._in_zone: str | None = None
         self._over_house = False
         self._prev: np.ndarray | None = None
+        self._est_prev: np.ndarray | None = None
         self._leg_drift = 0.0
+        self._soc: float | None = None
+        self._at_ceiling = False
 
     # -- chapters --
     @property
@@ -397,6 +481,7 @@ class Trail:
         self.debrief = None
         self.zones = zones_for(self.chapter)
         self._in_zone, self._over_house, self._prev, self._leg_drift = None, False, None, 0.0
+        self._est_prev, self._soc, self._at_ceiling = None, None, False
         sx, sy, heading = self.chapter.start
         self.checkpoint_label = f"the start of chapter {index + 1}"
         self.respawn_pose = (*clear_spot(sx, sy), math.radians(compass_to_enu_deg(heading)))
@@ -426,18 +511,22 @@ class Trail:
 
     def after_reset(self) -> str | None:
         """The sim was reset (a respawn, or ↺): we're on the ground at the checkpoint."""
-        self._prev = None
+        self._prev, self._est_prev, self._soc = None, None, None
         if self.phase == "crashed":
             self.phase = "flying"
             return f"💥 Back at {self.checkpoint_label}. Take off and try again!"
         return None
 
     # -- every step --
-    def update(self, truth, dt_s: float, armed: bool) -> list[str]:
-        """Watch the drone (truth: the TRUE state). Returns messages to show."""
+    def update(self, truth, dt_s: float, armed: bool, est_pos: np.ndarray | None = None, soc: float | None = None,
+               light: bool = False) -> list[str]:
+        """Watch the drone (truth: the TRUE state; est_pos: where it THINKS it is, None with perfect sensors; soc:
+        the battery's charge 0-1, None without a battery). Returns messages to show."""
         said: list[str] = []
         pos = truth.pos_m.copy()
         prev, self._prev = self._prev, pos
+        self._est_prev = None if est_pos is None else np.array(est_pos, float)
+        self._light = light
         if self.phase == "crashed":
             self.crash_wait_s += dt_s
             return said
@@ -473,6 +562,7 @@ class Trail:
                     r.cross_push_m = max(r.cross_push_m, abs(float(rel[0] * s.normal[1] - rel[1] * s.normal[0])))
             if self.chapter.zones:
                 said += self._check_rules(pos, truth.on_ground)
+            said += self._measure(truth, pos, soc, 10 * dt_s)
         if s.leg is not None and slow and not truth.on_ground:
             a = self._leg_origin()
             d = np.array([s.x_m, s.y_m]) - a
@@ -503,6 +593,37 @@ class Trail:
         else:
             said.append(nxt.say)
         return said
+
+    def _measure(self, truth, pos: np.ndarray, soc: float | None, dt_s: float) -> list[str]:
+        """Every 10th step (dt_s since the last time): the height limit, what climbing costs, how far off the drone's guess is."""
+        r, said = self.run, []
+        top = pos[2] >= MAX_FLY_ALT_M - 0.7
+        if top and not self._at_ceiling:
+            r.ceiling_hits += 1
+            self._event("ceiling", f"{MAX_FLY_ALT_M:.0f} m")
+            said.append(f"⛔ {MAX_FLY_ALT_M:.0f} m: that's as high as this drone may go (real drones: 120 m by law). "
+                        "Too tall to fly over? Go round!")
+        self._at_ceiling = top
+        if soc is not None:
+            if self._soc is not None and soc <= self._soc:
+                used = 100.0 * (self._soc - soc)
+                vz = float(truth.vel_m_s[2])
+                if vz > 0.3:
+                    r.climb_pct += used
+                    r.climb_m += vz * dt_s
+                elif abs(vz) < 0.3 and math.hypot(*truth.vel_m_s[:2]) > 1.0:
+                    r.level_pct += used
+                    r.level_m += math.hypot(*truth.vel_m_s[:2]) * dt_s
+            self._soc = soc
+        if self._est_prev is not None:
+            off = math.hypot(*(self._est_prev[:2] - pos[:2]))
+            r.guess_off_max_m = max(r.guess_off_max_m, off)
+            if int(W.surface_at(np.array([pos[0]]), np.array([pos[1]]))[0]) == W.WATER:
+                r.guess_off_water_m = max(r.guess_off_water_m, off)
+        return said
+
+    def note_precland(self) -> None:
+        self.run.precland_used = True
 
     def _leg_origin(self) -> np.ndarray:
         if self.step_i == 0:
@@ -539,9 +660,18 @@ class Trail:
                 if float(W.road_distance(np.array([pos[0]]), np.array([pos[1]]))[0]) <= ROAD_REACHED_M:
                     return True, "🛣 That's the road!"
             return False, ""
+        if s.kind == "shore":
+            x0, x1, y0, y1 = s.box
+            if x0 <= pos[0] <= x1 and y0 <= pos[1] <= y1:
+                if int(W.surface_at(np.array([pos[0]]), np.array([pos[1]]))[0]) in (W.SAND, W.WATER):
+                    return True, "🏖 The lake! You found it in the fog."
+            return False, ""
         if s.kind == "land":
-            if truth.on_ground and horiz <= s.radius_m and math.hypot(*truth.vel_m_s[:2]) < 0.5:
-                return True, f"🛬 Landed at {s.label}, {horiz:.1f} m from the middle."
+            if truth.on_ground and math.hypot(*truth.vel_m_s[:2]) < 0.5:
+                if horiz <= s.radius_m:
+                    self.run.land_miss_m = round(horiz, 2)
+                    self.run.light_at_landing = bool(getattr(self, "_light", False))
+                    return True, f"🛬 Landed at {s.label}, {horiz:.1f} m from the middle."
             return False, ""
         return False, ""
 
@@ -613,6 +743,33 @@ class Trail:
                 out.append("⛔ No no-fly zone crossed: a proper flight plan!")
             if r.house_passes:
                 out.append(f"🏠 {r.house_passes} low pass{'es' if r.house_passes != 1 else ''} over houses.")
+        if ch.lesson == "height":
+            if r.climb_m > 5 and r.level_m > 5:
+                c10, l10 = 10 * r.climb_pct / r.climb_m, 10 * r.level_pct / r.level_m
+                out.append(f"🔋 Climbing {r.climb_m:.0f} m used {r.climb_pct:.1f} % of the battery ({c10:.2f} % per 10 m). "
+                           f"Flying {r.level_m:.0f} m level used {r.level_pct:.1f} % ({l10:.2f} % per 10 m).")
+                if c10 > l10:
+                    out.append(f"Each metre UP cost about {c10 / max(l10, 1e-6):.0f}× a metre along: climbing is slow, "
+                               "and the motors work hard all that time (lifting the weight and staying up).")
+            if r.ceiling_hits:
+                out.append(f"⛔ You reached the {MAX_FLY_ALT_M:.0f} m limit. The mast is 60 m, so going round was the "
+                           "only way: tall, thin things are quicker to go round anyway.")
+            else:
+                out.append("📡 Tall, thin things (masts, towers): go ROUND. Climbing over costs time and battery, and "
+                           "the height limit may not let you.")
+        if ch.lesson == "fog":
+            out.append(f"🌫 With no GPS, the drone's guess was up to {r.guess_off_max_m:.1f} m off. The down-camera "
+                       "kept it close by watching the ground slide past.")
+            if r.guess_off_water_m > 0:
+                out.append(f"💧 Over the water it was up to {r.guess_off_water_m:.1f} m off: water ripples move by "
+                           "themselves, so the camera is fooled there.")
+        if ch.lesson == "night" and r.land_miss_m is not None:
+            how = "with 🎯 precision landing (the camera found the marker)" if r.precland_used else "by hand"
+            out.append(f"🎯 You landed {100 * r.land_miss_m:.0f} cm from the middle of the pad, {how}.")
+            if r.precland_used and not r.light_at_landing:
+                out.append("💡 The light was off: at night the camera turns its gain right up, and the picture gets noisy.")
+            elif r.light_at_landing:
+                out.append("💡 With the light on, the camera could see the pad close up, like a real drone's landing light.")
         if r.crashes:
             out.append(f"💥 {r.crashes} crash{'es' if r.crashes != 1 else ''}: each one sent you back to a checkpoint.")
         return out
@@ -636,7 +793,7 @@ class Trail:
         self.phase = "done" if last else "debrief"
         self._event("finish", ch.title)
         return (f"{'⭐' * n}{'☆' * (3 - n)} Chapter {self.chapter_i + 1} done: {ch.title} in {r.time_s:.0f} s!"
-                + (" That's the end of Part 1: you reached Camp!" if last else ""))
+                + (" That's the end of the trail: you made it all the way to Lighthouse Island!" if last else ""))
 
     def use_help(self) -> tuple[float, float, str]:
         """🆘: where to fly the drone (x, y, label). Costs the 'on your own' star."""
@@ -663,6 +820,7 @@ class Trail:
                         "start": list(ch.start[:2]), "par_s": ch.par_s(), "route_m": round(ch.route_m()),
                         "wind": None if ch.wind is None else {"speed_m_s": ch.wind[0], "from_deg": ch.wind[1], "gust_m_s": ch.wind[2]},
                         "steps": [s.to_dict(revealed=False) for s in ch.steps],
+                        "setup": {k: v for k, v in ch.setup},
                         "zones": [{"name": n, "x_m": x, "y_m": y, "radius_m": r} for n, x, y, r in self.zones]},
             "pop_m": POP_M,
         }
@@ -683,7 +841,8 @@ class Trail:
                 a = self._leg_origin()
                 d = np.array([s.x_m, s.y_m]) - a
                 L = float(np.hypot(*d))
-                rel = self._prev[:2] - a
+                here = self._est_prev if self._est_prev is not None else self._prev  # what the drone's own counter shows
+                rel = here[:2] - a
                 leg = {"bearing_deg": s.leg[0], "distance_m": s.leg[1],
                        "flown_m": round(max(0.0, float(rel @ d) / L), 1),
                        "off_line_m": round(float(rel[0] * d[1] - rel[1] * d[0]) / L, 1)}  # + = right of the line

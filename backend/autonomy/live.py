@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import math
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -58,6 +59,7 @@ FARM_ID = "farm"  # the 🌾 farm: fields, buildings, no-fly zones, landing pads
 GOTO_MAX_M = 40.0  # 📍 click-to-go outside an exploration world: the lidar map is built around the drone and the spot
 EXPLORE_MAP_EVERY_S = 0.5  # 🗺 the explorer's map goes to the UI twice a second (sim time)
 CAMERA_SEND_EVERY_S = 0.2  # down-camera pictures go to the UI 5 times a second (sim time)
+FLOW_BLIND_BELOW_M = 1.0  # 👁 below this the flow camera can't track yet: no GPS-loss failsafe while taking off with it on
 TERRAIN_CRASH_M_S = 2.5  # 🏔 touching the ground faster than this away from home = a crash (a landing is ~0.5)
 PRECLAND_MAX_DIST_M = 12.0  # 🎯 precision landing needs a pad within this distance
 TRAIL_LOCKED = ("🗺 On the trail you fly it yourself: that's how you learn! Stuck? Press 🆘 Help (it costs this "
@@ -125,6 +127,7 @@ class MissionSim(RealtimeSim):
         self.openworld = False  # 🌍 the endless countryside (openworld.py); off = the usual empty field
         self.trail: trailmod.Trail | None = None  # 🗺 the adventure trail (games/trail.py), open world only
         self._trail_wind = False  # the trail set the wind (so it calms it again when it ends)
+        self._trail_changed: set[str] = set()  # what the trail switched on (battery, nav, weather): off again after
         self._ow_collider = openworld.Collider()
         self._ow_step = 0
         super().__init__(config, seed)
@@ -178,6 +181,14 @@ class MissionSim(RealtimeSim):
             if msg:
                 self.notices.append(msg)
                 self.pilot.message = msg
+
+    def _new_pilot(self) -> Pilot:
+        """A fresh pilot (an autopilot hands back the controls), keeping the open world's range and the speed mode."""
+        p = Pilot()
+        p.cruise_m_s = self.cruise_m_s
+        if self.openworld:
+            p.max_range_m = openworld.RANGE_M
+        return p
 
     def _spawn_formation(self, keep_existing: bool = False) -> None:
         """Wingmen start on the ground at their slots around your drone."""
@@ -323,7 +334,7 @@ class MissionSim(RealtimeSim):
     def _end_agile(self, sp: Setpoint, finished: bool) -> None:
         f = self.agile
         self.agile, self.agile_phase = None, None
-        self.pilot = Pilot()
+        self.pilot = self._new_pilot()
         self.pilot.sp = Setpoint(armed=True, alt_m=sp.alt_m, position_control=True, x_m=sp.x_m, y_m=sp.y_m)
         self.pilot.mode = "hover"
         if not finished or f is None:
@@ -471,6 +482,8 @@ class MissionSim(RealtimeSim):
         position source to optical flow)."""
         if self.flow_nav is not None and self.flow_nav.healthy(self.state.time_s):
             return False
+        if self.flow_nav is not None and self.sim.estimate.pos_m[2] < FLOW_BLIND_BELOW_M:
+            return False  # just taking off / landing: too close for the camera to track, and not going anywhere yet
         return super().failsafe_active()
 
     def _flow_snapshot(self) -> dict | None:
@@ -693,7 +706,8 @@ class MissionSim(RealtimeSim):
             if tr.phase != "debrief":
                 raise ValueError("Finish this chapter first." if tr.phase != "done" else "That was the last chapter!")
             flying = self.pilot.sp.armed and not self.state.on_ground
-            return self._trail_begin(tr.chapter_i + 1, from_start=not flying)  # flying: carry on from right here
+            ground = trailmod.CHAPTERS[tr.chapter_i + 1].needs_ground_start()
+            return self._trail_begin(tr.chapter_i + 1, from_start=ground or not flying)  # flying: carry on from here
         if action == "help":
             x, y, label = tr.use_help()
             if self.state.on_ground and not self.pilot.sp.armed and self.gps_settle_left_s() > 0:
@@ -717,9 +731,44 @@ class MissionSim(RealtimeSim):
         elif self._trail_wind:
             self.set_wind(0.0, 0.0, 0.0)
             self._trail_wind = False
+        extra = self._trail_setup(self.trail.chapter)
         if from_start:
-            self.reset()  # on the ground at the chapter's start
-        return msg
+            self.reset()  # on the ground at the chapter's start (with the camera on, it knows where it is there)
+        return f"{msg} {extra}".strip()
+
+    def _trail_setup(self, ch) -> str:
+        """Switch on what this chapter needs (a battery; no GPS + the camera + fog; night), after switching off what
+        the last chapter switched on."""
+        self._trail_undo()
+        su = dict(ch.setup)
+        said = []
+        if "battery" in su:
+            cells, mah = su["battery"]
+            self.set_battery(True, cells, mah)
+            self._trail_changed.add("battery")
+            said.append(f"🔋 Battery on: {cells}S {mah:.0f} mAh, full.")
+        if "sensors" in su:
+            self.set_sensors(True, 1.0, True, str(su["sensors"]))
+            self.set_flow(str(su.get("flow", "off")))
+            self.set_gps(not su.get("gps", True))
+            self._trail_changed.add("nav")
+            said.append("📵 No GPS: the down-camera navigates.")
+        if "weather" in su:
+            self.set_weather(**{**weathermod.CLEAR.to_dict(), **su["weather"]})
+            self._trail_changed.add("weather")
+        return " ".join(said)
+
+    def _trail_undo(self) -> None:
+        done = self._trail_changed
+        if "battery" in done:
+            self.set_battery(False)
+        if "nav" in done:
+            self.set_gps(False)
+            self.set_flow("off")
+            self.set_sensors(False)
+        if "weather" in done:
+            self.set_weather()
+        self._trail_changed = set()
 
     def _end_trail(self) -> None:
         if getattr(self, "trail", None) is None:
@@ -728,6 +777,7 @@ class MissionSim(RealtimeSim):
         if self._trail_wind:
             self.set_wind(0.0, 0.0, 0.0)
             self._trail_wind = False
+        self._trail_undo()
 
     def trail_locks_autopilot(self) -> bool:
         """While a chapter is being flown, the kid flies: no "fly me there" or click-to-go (🆘 Help is the way out)."""
@@ -737,8 +787,10 @@ class MissionSim(RealtimeSim):
         return self.trail.info() if self.trail is not None else None
 
     def _update_trail(self, s: State, dt_s: float) -> None:
-        armed = self.pilot.sp.armed or self.travel is not None
-        for msg in self.trail.update(s, dt_s, armed):
+        armed = self.pilot.sp.armed or self.travel is not None or self.prec_lander is not None
+        est = self.sim.estimate.pos_m if self.sim.estimator is not None else None
+        b = self.sim.battery
+        for msg in self.trail.update(s, dt_s, armed, est, b.soc if b is not None else None, self.conditions.led):
             self.notices.append(msg)
             self.pilot.message = msg
 
@@ -992,7 +1044,7 @@ class MissionSim(RealtimeSim):
         if ex.phase == "crashed":
             self.explore_phase = "crashed"
             self._hit_wall(s)
-            self.pilot = Pilot()  # motors off: idle until Reset
+            self.pilot = self._new_pilot()  # motors off: idle until Reset
             self.pilot.message = self.notices[-1] if self.notices else "Crashed."
             return Setpoint(armed=False)
         if ex.phase in ("done", "arrived", "unreachable"):
@@ -1002,7 +1054,7 @@ class MissionSim(RealtimeSim):
     def _end_explore(self, sp: Setpoint, why: str) -> None:
         """Stop exploring (finished, or you took over); keep the explorer so its map stays on screen."""
         self.explore_phase = why
-        self.pilot = Pilot()
+        self.pilot = self._new_pilot()
         self.pilot.sp = Setpoint(armed=True, alt_m=sp.alt_m, position_control=True, x_m=sp.x_m, y_m=sp.y_m)
         self.pilot.mode = "hover"
         if why == "stopped":
@@ -1096,23 +1148,31 @@ class MissionSim(RealtimeSim):
         threading.Thread(target=work, name="cropmap", daemon=True).start()
 
     def _pads(self) -> list[tuple[float, float, float]]:
+        if self.trail is not None and dict(self.trail.chapter.setup).get("precland"):
+            return [(s.x_m, s.y_m, 1.0) for s in self.trail.chapter.steps if s.kind == "land"]  # 🗺 a marked pad
         return [(p.x_m, p.y_m, p.size_m) for p in FARM.pads] if self.course_id == FARM_ID else []
 
     def start_precland(self, mode: str = "vision") -> str:
         """🎯 Land on the nearest pad (farm only), with the camera or by GPS."""
         if mode not in ("vision", "gps"):
             raise ValueError("Precision landing mode is 'vision' or 'gps'.")
-        if self.course_id != FARM_ID:
+        trail_pads = self._pads() if self.trail is not None else []
+        if self.course_id != FARM_ID and not trail_pads:
             raise ValueError("Load the 🌾 farm first: it has landing pads with markers.")
         s, est = self.state, self.sim.estimate
         if s.on_ground or not self.pilot.sp.armed:
             raise ValueError("Take off first.")
         self._take_over()
-        pad = min(FARM.pads, key=lambda p: math.hypot(p.x_m - est.pos_m[0], p.y_m - est.pos_m[1]))
+        pads = [SimpleNamespace(name="the island pad", x_m=x, y_m=y, size_m=m) for x, y, m in trail_pads] or FARM.pads
+        pad = min(pads, key=lambda p: math.hypot(p.x_m - est.pos_m[0], p.y_m - est.pos_m[1]))
         d = math.hypot(pad.x_m - est.pos_m[0], pad.y_m - est.pos_m[1])
         if d > PRECLAND_MAX_DIST_M:
             raise ValueError(f"The nearest pad ({pad.name}) is {d:.0f} m away: fly within {PRECLAND_MAX_DIST_M:.0f} m of it first.")
+        self.travel = None
         self.prec_lander = PrecisionLander((pad.x_m, pad.y_m, pad.size_m), mode, self.seed, self._pads())
+        self.prec_lander.conditions = self.conditions
+        if self.trail is not None:
+            self.trail.note_precland()
         self.pilot.mode = "precland"
         how = "looking for its marker with the down camera" if mode == "vision" else "on its GPS position only"
         self.pilot.message = f"🎯 Landing on {pad.name}, {how}."
@@ -1147,7 +1207,7 @@ class MissionSim(RealtimeSim):
             err = math.hypot(s.pos_m[0] - lander.pad[0], s.pos_m[1] - lander.pad[1])
             msg = f"🎯 Landed {err:.2f} m from the pad centre ({'camera' if lander.mode == 'vision' else 'GPS only'})."
             self.notices.append(msg)
-            self.pilot = Pilot()
+            self.pilot = self._new_pilot()
             self.pilot.message = msg
             self.prec_lander = None
             sp.armed = False
@@ -1186,7 +1246,7 @@ class MissionSim(RealtimeSim):
         phase = self.follower.phase
         self.follower_done = self.follower
         self.follower = None
-        self.pilot = Pilot()
+        self.pilot = self._new_pilot()
         if phase == "stuck":
             self.pilot.mode = "hover"  # Pilot.hover() needs a flying mode to start from
             self.pilot.hover(self.sim.estimate)
@@ -1211,7 +1271,7 @@ class MissionSim(RealtimeSim):
             return
         sp = self.follower._sp
         self.follower = None
-        self.pilot = Pilot()
+        self.pilot = self._new_pilot()
         self.pilot.sp = Setpoint(armed=True, alt_m=sp.alt_m, position_control=True, x_m=sp.x_m, y_m=sp.y_m)
         self.pilot.mode = "hover"
         self.notices.append("Autopilot off: you have the controls.")
@@ -1251,7 +1311,7 @@ class MissionSim(RealtimeSim):
             self.pilot.message = said[-1]
         if leader_hit:
             self.follower = None
-            self.pilot = Pilot()  # motors off: you're idle until Reset
+            self.pilot = self._new_pilot()  # motors off: you're idle until Reset
             self.pilot.message = said[-1]
             sp.armed = False
 

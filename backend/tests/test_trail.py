@@ -69,7 +69,9 @@ def test_route_is_clear_and_chapters_link_up():
     for prev, nxt in zip(T.CHAPTERS, T.CHAPTERS[1:]):  # one journey: each chapter starts where the last one ended
         end = prev.steps[-1]
         assert math.hypot(nxt.start[0] - end.x_m, nxt.start[1] - end.y_m) < 15, nxt.id
-    assert 1200 < sum(c.route_m() for c in T.CHAPTERS) < 1700
+    assert 1700 < sum(c.route_m() for c in T.CHAPTERS) < 2200  # Home -> Lighthouse Island
+    for ch in T.CHAPTERS:  # the aim time leaves room for the climb (1 min + ~2.5 m/s + climbing at 0.8 m/s)
+        assert ch.par_s() >= int(40 + ch.route_m() / 2.5)
 
 
 def test_gate_counts_only_through_the_middle_the_right_way():
@@ -187,3 +189,106 @@ def test_trail_voice_phrases():
     with pytest.raises(VoiceError):
         check({"action": "trail", "do": "next"}, ctx)
     assert check({"action": "trail", "do": "next"}, {**ctx, "trail": True})["do"] == "next"
+
+
+# ---------- Part 2: the mast, the fog bank, the night landing ----------
+
+def test_height_limit_is_said_once_per_visit():
+    tr = T.Trail()
+    tr.progress["unlocked"] = 6
+    tr.begin(5)  # the tall mast
+    x, y = tr.chapter.start[:2]
+    def at(z):  # the height limit is checked every 10th step
+        for _ in range(10):
+            tr.update(fake(x, y, z), 0.002, True)
+
+    for z in (5.0, 30.0, 49.5, 49.6, 49.5):
+        at(z)
+    assert tr.run.ceiling_hits == 1 and tr.events[-1][1] == "ceiling"
+    at(40.0)
+    at(49.6)
+    assert tr.run.ceiling_hits == 2
+    assert any("50 m limit" in f for f in tr.facts())
+
+
+def test_battery_split_between_climbing_and_level_flight():
+    tr = T.Trail()
+    tr.progress["unlocked"] = 6
+    tr.begin(5)
+    x, y = tr.chapter.start[:2]
+    soc = 1.0
+    tr.update(fake(x, y, 1.0), 0.02, True, soc=soc)
+    for k in range(500):  # 10 s climbing at 2 m/s: 20 m, 3 %
+        soc -= 0.03 / 500
+        tr.update(SimpleNamespace(pos_m=np.array([x, y, 1.0 + 0.04 * k]), vel_m_s=np.array([0.0, 0.0, 2.0]),
+                                  on_ground=False, euler_rad=lambda: (0.0, 0.0, 0.0)), 0.02, True, soc=soc)
+    for k in range(500):  # 10 s level at 5 m/s: 50 m, 2 %
+        soc -= 0.02 / 500
+        tr.update(fake(x + 0.1 * k, y, 21.0, vx=5.0), 0.02, True, soc=soc)
+    r = tr.run
+    assert r.climb_m == pytest.approx(20.0, rel=0.05) and r.climb_pct == pytest.approx(3.0, rel=0.05)
+    assert r.level_m == pytest.approx(50.0, rel=0.05) and r.level_pct == pytest.approx(2.0, rel=0.05)
+    assert any("Each metre UP cost about 4×" in f for f in tr.facts())
+
+
+def test_shore_counts_over_the_beach_or_the_water_only():
+    tr = T.Trail()
+    tr.progress["unlocked"] = 7
+    tr.begin(6)  # the fog bank
+    tr.step_i = 1  # past the balloon
+    tr.update(fake(-250.0, -60.0, 10.0), 0.02, True)
+    tr.update(fake(-250.0, -100.0, 10.0), 0.02, True)  # inside the box, still on land
+    assert tr.step_i == 1
+    for y in np.arange(-100.0, -135.0, -0.5):  # keep going south
+        tr.update(fake(-250.0, y, 10.0), 0.02, True)
+        if tr.step_i == 2:
+            break
+    assert tr.step_i == 2 and tr.events[-1][1] == "shore"
+    s = tr.chapter.steps[1]
+    assert tr.info()["chapter"]["steps"][1]["x_m"] is None  # hidden: never sent
+    assert s.y_m > y - 25  # it was found near where the beach is said to be
+
+
+def test_fog_chapter_switches_gps_off_and_quitting_puts_it_all_back(progress_file):
+    progress_file.write_text(json.dumps({"unlocked": 7}))
+    rt = MissionSim(get_preset("basic"))
+    msg = rt.command("trail", action="start", chapter=7)
+    assert rt.trail.chapter.id == "fog_bank" and "No GPS" in msg
+    assert rt.sim.estimator is not None and rt.gps_outage and rt.flow_nav is not None
+    assert rt.conditions.fog_m == 40.0
+    info = rt.trail_info()["chapter"]
+    assert info["setup"]["gps"] is False and info["setup"]["weather"] == {"fog_m": 40.0}
+    rt.command("trail", action="quit")
+    assert rt.sim.estimator is None and not rt.gps_outage and rt.flow_nav is None
+    assert rt.conditions.fog_m is None
+    # going on from the fog bank to the night landing undoes the fog and the camera, and makes it night
+    rt.command("trail", action="start", chapter=7)
+    rt.trail.progress["unlocked"] = 8
+    rt.command("trail", action="chapter", chapter=8)
+    assert rt.trail.chapter.id == "night_landing"
+    assert rt.conditions.light == "night" and rt.conditions.fog_m is None and not rt.gps_outage
+
+
+def test_night_landing_on_the_island_with_precision_landing(progress_file):
+    """The island is ~270 m from home: the open world's range must survive the autopilot handing back the controls."""
+    progress_file.write_text(json.dumps({"unlocked": 8}))
+    rt = MissionSim(get_preset("basic"))
+    rt.command("trail", action="start", chapter=8)
+    rt.command("weather", led=True)
+    tr = rt.trail
+    pad = tr.chapter.steps[-1]
+    tr.step_i = len(tr.chapter.steps) - 1  # the gates are flown in the chapter-1 test
+    rt.command("takeoff", alt_m=3)
+    run(rt, 4)
+    goto(rt, pad.x_m + 1.5, pad.y_m - 1.0, 12.0)
+    goto(rt, pad.x_m + 1.5, pad.y_m - 1.0, 6.0)
+    rt.command("precland", mode="vision")
+    for _ in range(60):
+        run(rt, 1.0)
+        if tr.phase == "done":
+            break
+    assert tr.phase == "done" and tr.run.precland_used and tr.run.light_at_landing
+    assert tr.run.land_miss_m < 0.5 and tr.run.crashes == 0
+    assert "Lighthouse Island" in " ".join(rt.notices)
+    assert rt.pilot.max_range_m > 1000  # still the open world's range after precision landing
+    assert any("precision landing" in f for f in tr.debrief["facts"])

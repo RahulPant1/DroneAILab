@@ -472,7 +472,7 @@ export interface DeliveryStatus {
 
 /** 🗺 The adventure trail (backend/games/trail.py). Positions are null for hidden steps until they show up. */
 export interface TrailStepInfo {
-  kind: 'gate' | 'balloon' | 'reach' | 'road' | 'land';
+  kind: 'gate' | 'balloon' | 'reach' | 'road' | 'shore' | 'land';
   label: string;
   hidden: boolean;
   x_m: number | null;
@@ -500,6 +500,7 @@ export interface TrailInfo {
     wind: { speed_m_s: number; from_deg: number; gust_m_s: number } | null;
     steps: TrailStepInfo[];
     zones: { name: string; x_m: number; y_m: number; radius_m: number }[];
+    setup: { battery?: [number, number]; sensors?: string; flow?: string; gps?: boolean; weather?: Partial<Weather>; precland?: boolean };
   };
   pop_m: number;
 }
@@ -521,7 +522,7 @@ export interface TrailStatus {
   zone_entries: number;
   zone: string | null;
   checkpoint: string;
-  events: [number, string, string][]; // [seq, kind, text]: gate | pop | reveal | reach | road | land | crash | zone | help | chapter | finish
+  events: [number, string, string][]; // [seq, kind, text]: gate | pop | reveal | reach | road | land | crash | zone | help | chapter | finish | ceiling | shore
   respawn_in_s: number | null;
   debrief: TrailDebrief | null;
   step: {

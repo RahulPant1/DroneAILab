@@ -245,9 +245,10 @@ PX4 SITL + Gazebo + MAVSDK, ROS 2, camera/vision, RL, NVIDIA Warp acceleration.
 🗺 Adventure trail: APPROVED 2026-12-05 ("Approved" to the proposal). One long open-world journey in chapters, each teaching
 one navigation skill, the help taken away bit by bit; checkpoints; "fly me there" locked (🆘 Help costs a star); 3 stars per
 chapter; debriefs from the kid's own flight; sounds. Part 1 DONE 2026-12-05: chapters 1-5 (gate road, compass legs, clues,
-windy valley, village detour), Home -> Camp by the Radio Mast, ~1.4 km (lesson 40). Part 2 still to build (approved scope,
-next step): 6 the Tall Mast (over or round, energy), 7 the Fog Bank (GPS lost: camera + loop closure), 8 the Night Landing
-(lighthouse, drone light, precision landing on a final pad far away).
+windy valley, village detour), Home -> Camp by the Radio Mast, ~1.4 km (lesson 40). Part 2 DONE 2026-12-05: 6 the Tall
+Mast (50 m ceiling -> round not over; a 3S battery, debrief splits climb vs level %), 7 the Fog Bank (no GPS: EKF + optical
+flow (+ loop closure, idle on this straight route), 40 m fog, find the lake's beach, distances from the drone's guess), 8 the
+Night Landing (night, 4 gates round the Lighthouse, 💡 light, 🎯 precision landing on the 1.2 m island pad); ~1.9 km in all.
 
 Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "go"):
 - 🧠 Sense-and-avoid while travelling: take the map away; the forward camera (Depth Anything, Lab 14) must notice

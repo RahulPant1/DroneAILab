@@ -42,6 +42,58 @@ function WindRow({ s, info }: { s: SimState; info: TrailInfo }) {
   );
 }
 
+/** 📡🌫🌙 Part 2 rows: height + battery (the mast), the drone's own guess (fog, no GPS), landing tools (night). */
+function SetupRows({ s, info }: { s: SimState; info: TrailInfo }) {
+  const su = info.chapter.setup ?? {};
+  const tr = s.trail!;
+  const out: React.ReactElement[] = [];
+  if (su.battery) {
+    const z = s.pos_m[2];
+    const b = s.battery;
+    out.push(
+      <div key="h" className="trail-wind" title="This drone may not fly above 50 m (real drones: 120 m by law). Climbing costs a lot of battery: watch the % while you go up, then while you fly level.">
+        <span>
+          ⛰ height <b style={{ color: z > 46 ? '#ef476f' : undefined }}>{z.toFixed(0)} m</b> of 50 m
+          {b && <> · 🔋 <b style={{ color: b.soc_pct < 30 ? '#ef476f' : undefined }}>{b.soc_pct.toFixed(0)} %</b> ({b.power_w.toFixed(0)} W)</>}
+        </span>
+      </div>,
+    );
+  }
+  if (su.gps === false) {
+    const f = s.flow;
+    const est = s.est_pos_m;
+    const ok = !!f?.ok;
+    out.push(
+      <div key="g" className="trail-wind" title="No GPS in the fog: the drone guesses where it is by watching the ground slide past under its down-camera (optical flow). Distances here are from its GUESS.">
+        <span>
+          📵 No GPS · 👁 camera {ok ? <b>tracking ✓</b> : <b style={{ color: '#ef476f' }}>lost!</b>}
+          {f && <span className="muted"> (match {f.quality.toFixed(0)})</span>}
+          <br /><span className="muted">{est ? 'Distances are the drone\'s own guess.' : ''} Over water the camera gets fooled.</span>
+        </span>
+      </div>,
+    );
+  }
+  if (su.precland && tr.phase === 'flying') {
+    const land = tr.step?.kind === 'land' && tr.step.target ? tr.step.target : null;
+    const near = land ? Math.hypot(land[0] - s.pos_m[0], land[1] - s.pos_m[1]) < 12 : false;
+    out.push(
+      <div key="n" className="trail-buttons">
+        <button className="play-small" onClick={() => sim.send('weather', { led: !s.weather.led })}
+          title="The drone's landing light: it lights up the ground just under it, so the camera can see the pad at night.">
+          💡 Light {s.weather.led ? 'on' : 'off'}
+        </button>
+        {near && (
+          <button className="play-small" disabled={s.mode === 'precland'} onClick={() => sim.send('precland', { mode: 'vision' })}
+            title="The down-camera looks for the pad's marker and lands on its middle. Like real drones, it works better with the light on.">
+            🎯 Precision landing
+          </button>
+        )}
+      </div>,
+    );
+  }
+  return <>{out}</>;
+}
+
 /** The left-hand panel while the trail is on. */
 export function TrailPanel({ s }: { s: SimState }) {
   const tr = s.trail!;
@@ -51,7 +103,7 @@ export function TrailPanel({ s }: { s: SimState }) {
   if (!info) return null;
   const ch = info.chapter;
   const st = tr.step;
-  const [x, y, z] = s.pos_m;
+  const [x, y, z] = s.est_pos_m ?? s.pos_m; // what the drone's own screen would show
   const heading = headingDeg(s.euler_rad[2]);
   let where: React.ReactElement | null = null;
   if (st?.leg && !st.target) {
@@ -108,6 +160,7 @@ export function TrailPanel({ s }: { s: SimState }) {
       )}
       {tr.zone && <div className="delivery-warn">⛔ You're in {tr.zone}'s no-fly zone! Get out!</div>}
       <WindRow s={s} info={info} />
+      <SetupRows s={s} info={info} />
       <div className="trail-stats">
         <span title={`Aim for ${ch.par_s} s for the third star`}>⏱ {mmss(tr.time_s)} / {mmss(ch.par_s)}</span>
         <span title="Crashes send you back to the last checkpoint">💥 {tr.crashes}</span>
@@ -152,7 +205,7 @@ function TrailMap({ info, tr }: { info: TrailInfo; tr: TrailStatus }) {
   return (
     <div className="trail-card">
       <h2>🗺 The Adventure Trail</h2>
-      <p className="muted">From Home to Camp by the Radio Mast: {cs.length} chapters. Finish one to unlock the next. Part 2 (the Radio Mast, the fog bank and the night landing) is coming.</p>
+      <p className="muted">From Home to Lighthouse Island: {cs.length} chapters. Finish one to unlock the next.</p>
       <svg width={W} height={H} className="trail-svg">
         <polyline points={pts.map((p) => p.join(',')).join(' ')} fill="none" stroke="#4cc9f0" strokeWidth={3} strokeDasharray="8 6" />
         {cs.map((c, k) => (
@@ -188,6 +241,12 @@ function IntroCard({ info }: { info: TrailInfo }) {
   if (ch.hide.includes('beacons')) chips.push('🏷 no labels');
   if (ch.wind) chips.push(`🌬 wind ${ch.wind.speed_m_s} m/s from the ${dirName(ch.wind.from_deg)}`);
   if (ch.zones.length) chips.push('⛔ no-fly zones');
+  const su = ch.setup ?? {};
+  if (su.battery) chips.push(`🔋 a ${su.battery[0]}S ${su.battery[1]} mAh battery`, '⛰ 50 m height limit');
+  if (su.gps === false) chips.push('📵 no GPS', '👁 camera navigation');
+  if (su.weather?.fog_m) chips.push(`🌫 fog: you see ${su.weather.fog_m} m`);
+  if (su.weather?.light === 'night') chips.push('🌙 night');
+  if (su.precland) chips.push('💡 landing light', '🎯 precision landing');
   chips.push(`📏 ${ch.route_m} m`, `⏱ aim for ${mmss(ch.par_s)}`);
   return (
     <div className="trail-card intro">
@@ -223,7 +282,7 @@ function DebriefCard({ tr, info }: { tr: TrailStatus; info: TrailInfo }) {
       </div>
       {d.new_best && <div className="trail-best">🏅 Your best on this chapter!</div>}
       <ul className="trail-facts">{d.facts.map((f) => <li key={f}>{f}</li>)}</ul>
-      {d.last && <p className="trail-tip">🎉 You flew the whole of Part 1, from Home to Camp! Part 2 (over the Radio Mast, through the fog bank, and a night landing by the lighthouse) is coming next.</p>}
+      {d.last && <p className="trail-tip">🎉 You flew the whole trail, from Home to Lighthouse Island: steering, compass legs, clues, wind, no-fly zones, height, fog and a night landing. You're a navigator!</p>}
       <div className="row">
         {!d.last && next && <button className="play-btn go" onClick={() => send('next')}>▶ Next: {next.icon} {next.title}</button>}
         <button className="play-small" onClick={() => send('retry')}>↺ Fly it again</button>
@@ -234,7 +293,7 @@ function DebriefCard({ tr, info }: { tr: TrailStatus; info: TrailInfo }) {
   );
 }
 
-const FLASH: Record<string, string> = { gate: '✅', pop: '🎈 Pop!', reveal: '👀 There it is!', reach: '📍', road: '🛣', land: '🛬', zone: '⛔', help: '🆘', crash: '💥' };
+const FLASH: Record<string, string> = { gate: '✅', pop: '🎈 Pop!', reveal: '👀 There it is!', reach: '📍', road: '🛣', land: '🛬', zone: '⛔', help: '🆘', crash: '💥', ceiling: '⛔ Height limit!', shore: '🏖 The lake!' };
 
 /** The cards in the middle, the big flashes, the sounds and the spoken instructions. */
 export default function TrailCards({ talk }: { talk: boolean }) {
