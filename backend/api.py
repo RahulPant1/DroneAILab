@@ -387,7 +387,7 @@ def sitl_faults() -> dict:
 def race_tracks() -> dict:
     """The rings-race tracks, with the best time on each (None = not finished yet)."""
     best = load_best_times()
-    return {"tracks": {k: {"title": v["title"], "tip": v["tip"], "rings": len(v["rings"]), "best_s": best.get(k)} for k, v in TRACKS.items()}}
+    return {"tracks": {k: {"title": v["title"], "tip": v["tip"], "rings": len(v["rings"]), "best_s": best.get(k)} for k, v in TRACKS.items() if not v.get("code")}}
 
 
 @app.get("/api/play/map")
@@ -799,7 +799,8 @@ def handle_message(session: MissionSim, msg) -> dict | None:
         if cmd == "terrain":
             return {"type": "course", "course": None, "race": None, "terrain": session.terrain_info(),
                     "openworld": session.openworld_info(), "delivery": None, "trail": None, "message": text}
-        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery", "trail", "chase"):
+        level_start = cmd in ("code", "fix") and args.get("action", "start") == "start"  # its rings / an empty field
+        if level_start or cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery", "trail", "chase"):
             out = {"type": "course", "course": session.course_info(), "race": session.race_info(),
                    "openworld": session.openworld_info(), "delivery": session.delivery_info(),
                    "trail": session.trail_info(), "message": text}

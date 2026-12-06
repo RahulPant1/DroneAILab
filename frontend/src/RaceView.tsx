@@ -139,18 +139,18 @@ export function RaceHud() {
       <div className="race-time">⏱ {r.time_s.toFixed(1)} s</div>
       <div className="race-sub">
         {r.finished
-          ? (r.new_best ? '🏁 Finished! 🏆 New best time!' : `🏁 Finished! ${best}`)
+          ? (track?.code ? '🏁 Your program flew it!' : r.new_best ? '🏁 Finished! 🏆 New best time!' : `🏁 Finished! ${best}`)
           : r.land
             ? `🛬 Now land on the glowing pad! · ${best}`
             : r.running
             ? `Ring ${r.next_ring + 1} of ${r.total} · ${best}`
-            : `Press Take off to start · ${best}`}
+            : track?.code ? '🧩 Build a program, then press ▶ Run' : `Press Take off to start · ${best}`}
       </div>
       {r.finished && !!r.stars && (
         <div className="race-stars">{[0, 1, 2].map((k) => <span key={k} className={k < (r.stars ?? 0) ? 'got' : ''}>★</span>)}</div>
       )}
       {!r.finished && !!two && <div className="race-sub small">Go for {aim}</div>}
-      {r.finished && <div className="race-sub small">{(r.stars ?? 0) < 3 && two ? `★★★ under ${three} s · ` : ''}Press ↺ Reset to race again</div>}
+      {r.finished && !track?.code && <div className="race-sub small">{(r.stars ?? 0) < 3 && two ? `★★★ under ${three} s · ` : ''}Press ↺ Reset to race again</div>}
     </div>
   );
 }

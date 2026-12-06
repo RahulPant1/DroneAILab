@@ -5,7 +5,7 @@ import pytest
 
 from backend.autonomy.live import MissionSim
 from backend.games import race as race_mod
-from backend.games.race import TRACKS, Race, Ring
+from backend.games.race import HAND_TRACKS, TRACKS, Race, Ring
 from backend.sim.config import get_preset
 
 
@@ -118,7 +118,7 @@ def test_race_over_the_websocket():
 
     client = TestClient(api.app)
     tracks = client.get("/api/race/tracks").json()["tracks"]
-    assert set(tracks) == set(TRACKS) and tracks["first_flight"]["rings"] == 3
+    assert set(tracks) == set(HAND_TRACKS) and tracks["first_flight"]["rings"] == 3  # code tracks live on the 🧩 world
     with client.websocket_connect("/ws/sim") as ws:
         ws.receive_json()  # Connected.
         ws.send_json({"cmd": "race", "track": "up_and_down"})

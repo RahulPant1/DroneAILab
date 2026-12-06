@@ -62,7 +62,7 @@ _lock = threading.RLock()
 
 
 def _blank() -> dict:
-    return {"coins": 0, "owned": [], "wear": dict(DEFAULT_WEAR), "stars_paid": 0, "stars_found": []}
+    return {"coins": 0, "owned": [], "wear": dict(DEFAULT_WEAR), "stars_paid": 0, "stars_found": [], "licences": []}
 
 
 def load(path: Path | None = None) -> dict:
@@ -78,6 +78,7 @@ def load(path: Path | None = None) -> dict:
         w["owned"] = [i for i in d.get("owned", []) if i in BY_ID and BY_ID[i].price > 0]
         w["stars_paid"] = max(0, int(d.get("stars_paid", 0)))
         w["stars_found"] = [str(s) for s in d.get("stars_found", [])]
+        w["licences"] = [str(s) for s in d.get("licences", [])]
         for slot, item in dict(d.get("wear", {})).items():
             if slot in SLOTS and item in BY_ID and BY_ID[item].slot == slot and (BY_ID[item].price == 0 or item in w["owned"]):
                 w["wear"][slot] = item
@@ -119,6 +120,17 @@ def pay_stars(total_stars: int) -> int:
         w["coins"] += new * STAR_COINS
         _save(w)
         return new * STAR_COINS
+
+
+def new_licences(earned: list[str]) -> list[str]:
+    """🪪 Licences earned that haven't been celebrated yet (remembered, so each one is announced once)."""
+    with _lock:
+        w = load()
+        new = [i for i in earned if i not in w["licences"]]
+        if new:
+            w["licences"] += new
+            _save(w)
+        return new
 
 
 def coins() -> int:

@@ -1,13 +1,16 @@
 // 🧭 Learn: the lessons and Lab experiments in the order to learn them (six stages), with ✔ progress.
 // Each step: read the lesson, run its Lab experiment, try it in the app, tick it once you can answer its self-check.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { playApi, type Licence } from './looks';
 import { setDone, useDone, usePath, type PathStep } from './learnPath';
 
 export default function LearnPath({ onLearn, onOpenLab }: { onLearn: (slug: string) => void; onOpenLab: (id: string) => void }) {
   const stages = usePath();
   const done = useDone();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [lics, setLics] = useState<Licence[]>([]); // 🪪 earned in 🎮 Play: each one points at a stage here
+  useEffect(() => { playApi.map().then((m) => setLics(m.licences)).catch(() => undefined); }, []);
   if (!stages) return <p className="muted path-page">Loading the learning path…</p>;
   if (!stages.length) return <p className="muted path-page">Couldn't load the learning path (is the server running?).</p>;
 
@@ -61,6 +64,17 @@ export default function LearnPath({ onLearn, onOpenLab }: { onLearn: (slug: stri
           ) : <span>🎓 All done!</span>}
         </div>
       </header>
+
+      {lics.length > 0 && (
+        <div className="path-lics" title="Earned by flying the 🗺 world map in 🎮 Play. Each licence matches a stage below.">
+          <span className="muted small">🪪 Licences from 🎮 Play:</span>
+          {lics.map((l) => (
+            <span key={l.id} className={`lic-chip play-small ${l.earned ? 'earned' : ''}`}>
+              {l.earned ? l.icon : '🔒'} {l.title} → stage {l.stage.number} {l.stage.icon}
+            </span>
+          ))}
+        </div>
+      )}
 
       {stages.map((st, i) => {
         const c = core(st);

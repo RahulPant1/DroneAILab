@@ -6,6 +6,10 @@ delivery best), so a star can only be earned by flying, never by the autopilot (
 
 A world opens when your stars add up to its `need`, or as soon as one of its levels has a star (a world you've
 played never locks again). The Adventure trail's chapters also keep their own order (finish one to open the next).
+
+🪪 Licences group the worlds like real pilot training: Student pilot (Flight school), Pilot (Ring racing + Chase),
+Drone engineer (Code + Fix the drone), Autopilot designer (Adventure trail + Deliveries). A licence is earned when
+every level of its worlds has at least one ⭐, and each one points the grown-up to a stage of the 🧭 learning path.
 """
 
 from __future__ import annotations
@@ -13,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..autonomy import tracking
-from . import chase, delivery, race, trail, wallet
+from . import chase, coding, delivery, race, repair, trail, wallet
 
 DELIVERY_STARS = (1, 3, 5)  # parcels delivered in one go for ⭐, ⭐⭐, ⭐⭐⭐
 
@@ -54,18 +58,46 @@ WORLDS: tuple[World, ...] = (
         _race("square_loop", "🔲", "Square loop"),
         _race("figure_eight", "♾", "Figure eight"),
     )),
-    World("chase", "🎯", "Chase", 8, (
+    World("code", "🧩", "Code the drone", 8, tuple(
+        Level(f"code:{c.id}", c.icon, c.title, {"cmd": "code", "action": "start", "level": c.id}) for c in coding.LEVELS
+    )),
+    World("fix", "🔧", "Fix the drone", 12, tuple(
+        Level(f"fix:{f.id}", f.icon, f.title, {"cmd": "fix", "action": "start", "level": f.id}) for f in repair.LEVELS
+    )),
+    World("chase", "🎯", "Chase", 17, (
         _chase("walker", "Follow the walker"),
         _chase("bike", "Follow the cyclist"),
         _chase("car", "Follow the red car"),
     )),
-    World("trail", "🗺", "Adventure trail", 12, tuple(
+    World("trail", "🗺", "Adventure trail", 22, tuple(
         Level(f"trail:{c.id}", c.icon, f"{k + 1}. {c.title}", {"cmd": "trail", "action": "start", "chapter": k + 1})
         for k, c in enumerate(trail.CHAPTERS)
     )),
-    World("delivery", "📦", "Deliveries", 18, (
+    World("delivery", "📦", "Deliveries", 30, (
         Level("delivery:jobs", "📦", "Parcel pilot", {"cmd": "delivery", "action": "start"}),
     )),
+)
+
+
+@dataclass(frozen=True)
+class Licence:
+    id: str
+    icon: str
+    title: str
+    worlds: tuple[str, ...]
+    stage: str  # the 🧭 learning-path stage it opens for the grown-up (learn_path.STAGES id)
+    blurb: str
+
+
+LICENCES: tuple[Licence, ...] = (
+    Licence("student", "🥉", "Student pilot", ("school",), "flying",
+            "Can take off, fly through rings, and land on a pad."),
+    Licence("pilot", "🥈", "Pilot", ("rings", "chase"), "knowing",
+            "Flies fast and accurately, and can keep a moving target in the camera."),
+    Licence("engineer", "🥇", "Drone engineer", ("code", "fix"), "control",
+            "Programs missions and tunes a flight controller until it flies right."),
+    Licence("designer", "🎓", "Autopilot designer", ("trail", "delivery"), "autonomy",
+            "Navigates by map and compass, in wind and fog, and plans deliveries around no-fly zones."),
 )
 
 
@@ -94,6 +126,15 @@ def _level_state(lv: Level, best: dict) -> dict:
         how = f"⭐ for finishing, ⭐ for no crash (or no-fly zone), ⭐ for no 🆘 help and under {ch.par_s():.0f} s."
         bt = prog["best_s"].get(what)
         best_txt = (f"Best {bt:.0f} s" if bt is not None else "Not finished yet") if not locked else "Finish the chapter before it first"
+    elif kind == "code":
+        n = best["code"].get(what, 0)
+        c = coding.BY_ID[what]
+        how = f"Fly it with a program: finish for ⭐, {c.par} blocks or fewer for ⭐⭐, {c.best} for ⭐⭐⭐."
+        best_txt = f"Best {'⭐' * n}" if n else "Not solved yet"
+    elif kind == "fix":
+        n = best["fix"].get(what, 0)
+        how = "Fix it on the 1st test flight for ⭐⭐⭐, within 3 for ⭐⭐, later for ⭐."
+        best_txt = f"Best {'⭐' * n}" if n else "Not fixed yet"
     else:  # delivery
         got = int(best["delivery"].get("delivered", 0) or 0)
         n = sum(got >= s for s in DELIVERY_STARS)
@@ -107,7 +148,7 @@ def _level_state(lv: Level, best: dict) -> dict:
 def _bests() -> dict:
     """Every game's saved results, read once (small JSON files)."""
     return {"race": race.load_best_times(), "chase": chase.load_best(), "trail": trail.load_progress(),
-            "delivery": delivery._load_best()}
+            "delivery": delivery._load_best(), "code": coding.load_best(), "fix": repair.load_best()}
 
 
 def total_stars() -> int:
@@ -127,9 +168,27 @@ def board() -> dict:
         out.append({"id": w.id, "number": i + 1, "icon": w.icon, "title": w.title, "need": w.need, "open": is_open,
                     "stars": got, "max": 3 * len(lvs), "levels": lvs})
     nxt = next((w for w in out if not w["open"]), None)
-    return {"worlds": out, "stars": total, "max": sum(w["max"] for w in out),
+    return {"worlds": out, "stars": total, "max": sum(w["max"] for w in out), "licences": licences(out),
             "next_world": {"title": nxt["title"], "need": nxt["need"], "number": nxt["number"]} if nxt else None,
             "coins": wallet.coins(), "star_coins": wallet.STAR_COINS}
+
+
+def licences(worlds: list[dict] | None = None) -> list[dict]:
+    """Each licence: earned (every level of its worlds has a ⭐), progress, and the learning-path stage it points to."""
+    from .. import learn_path
+
+    worlds = worlds if worlds is not None else board()["worlds"]
+    by_id = {w["id"]: w for w in worlds}
+    stages = {s.id: (i + 1, s) for i, s in enumerate(learn_path.STAGES)}
+    out = []
+    for lic in LICENCES:
+        lvs = [lv for w in lic.worlds for lv in by_id[w]["levels"]]
+        got = sum(lv["stars"] > 0 for lv in lvs)
+        num, st = stages[lic.stage]
+        out.append({"id": lic.id, "icon": lic.icon, "title": lic.title, "blurb": lic.blurb, "earned": got == len(lvs),
+                    "levels": got, "of": len(lvs), "worlds": [by_id[w]["title"] for w in lic.worlds],
+                    "stage": {"id": st.id, "number": num, "icon": st.icon, "title": st.title}})
+    return out
 
 
 def open_worlds(total: int) -> list[str]:

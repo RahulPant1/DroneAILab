@@ -50,6 +50,9 @@ export interface SimState {
   fx?: FxEvent[]; // ✨ recent effect events (each drawn once, by its number)
   retry_in_s?: number | null; // 🎮 Play: back at a safe spot in this many seconds
   purse?: { coins: number; stars: number }; // 🪙 wallet, ★ on the 🗺 world map
+  why?: WhyCard | null; // 💡 the latest "why did that happen?" card
+  code?: CodeState | null; // 🧩 a code-the-drone level
+  fix?: FixState | null; // 🔧 a fix-the-drone level
   terrain_agl_m?: number; // 🏔 height above the ground below (only over terrain)
   ground: string | null; // 🌍 what's under the drone in the open world ("grass", "water", ...); null elsewhere
   cruise_m_s: number; // 🐇 how fast the keys fly
@@ -273,6 +276,23 @@ export interface Ring {
 }
 
 /** A rings-race track loaded into the live sim: drawn in the 3D view. */
+/** 💡 One real fact from your own flight (backend/games/why.py). */
+export interface WhyCard { n: number; icon: string; title: string; text: string; try: string; lesson: string }
+/** 🧩 backend/games/coding.py CodeGame.snapshot */
+export interface CodeState {
+  level: string; icon: string; title: string; goal: string; hint: string; par: number; best_blocks: number; best: number;
+  status: 'idle' | 'running' | 'done' | 'error' | 'stopped'; step: number[] | null; message: string;
+  result: { finished: boolean; stars: number; blocks: number; par: number; best_blocks: number; repeat: boolean; missed_ring: number | null; new_best: boolean } | null;
+}
+/** 🔧 backend/games/repair.py RepairGame.snapshot */
+export interface FixState {
+  level: string; icon: string; title: string; story: string; label: string; unit: string; lo: number; hi: number; step: number;
+  broken: number; value: number; phase: 'idle' | 'takeoff' | 'move' | 'landing'; tries: number; fixed: boolean; stars: number; best: number;
+  target: [number, number]; wind_m_s: number;
+  result: { passed: boolean; way: 'up' | 'down' | null; headline: string; detail: string; tries: number; stars: number;
+    graph: { label: string; unit: string; t: number[]; v: number[]; goal: number } } | null;
+}
+
 export interface RaceTrack {
   id: string;
   title: string;
@@ -280,7 +300,8 @@ export interface RaceTrack {
   start: [number, number];
   rings: Ring[];
   pad?: [number, number] | null; // 🏫 land here after the rings to finish
-  stars_s?: [number, number]; // ★★ / ★★★ at or under these times (finishing = ★)
+  stars_s?: [number, number] | null; // ★★ / ★★★ at or under these times (finishing = ★)
+  code?: boolean; // 🧩 a code-the-drone course (flown by a program)
   autopilot?: { method: string; path: [number, number, number][] }; // ✈ the last planned trajectory, drawn in 3D
 }
 

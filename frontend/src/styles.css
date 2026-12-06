@@ -714,11 +714,11 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-badge { margin-left: auto; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
   background: #06d6a0; color: #0f1420; border-radius: 6px; padding: 1px 5px; }
 /* 🗺 the world map (inside the Scenes picker, which gets wider for it) */
-.play-picker { right: auto; left: 50%; transform: translateX(-50%); width: min(1000px, calc(100vw - 24px)); }
+.play-picker { right: auto; left: 50%; transform: translateX(-50%); width: min(1240px, calc(100vw - 24px)); }
 .play-picker-head { gap: 8px; }
 .play-picker-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .wmap-worlds { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 4px; }
-.wmap-world { position: relative; flex: 1 1 0; min-width: 150px; background: #1b2333e6; border: 1px solid #3a4a66; border-radius: 12px; padding: 7px 8px; }
+.wmap-world { position: relative; flex: 1 1 0; min-width: 118px; background: #1b2333e6; border: 1px solid #3a4a66; border-radius: 12px; padding: 7px 8px; }
 .wmap-world:not(:last-child)::after { content: '⋯'; position: absolute; right: -13px; top: 42%; color: #ffd166; font-size: 18px; font-weight: 900; }
 .wmap-world.locked { opacity: 0.55; }
 .wmap-world.complete { border-color: #ffd166; box-shadow: 0 0 0 1px #ffd166 inset; }
@@ -726,7 +726,7 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .wmap-num { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #9aa5b8; }
 .wmap-count { font-size: 12px; color: #ffd166; }
 .wmap-levels { display: flex; flex-wrap: wrap; gap: 5px; }
-.wmap-level { display: flex; flex-direction: column; align-items: center; width: 42px; padding: 3px 0 2px; border-radius: 10px;
+.wmap-level { display: flex; flex-direction: column; align-items: center; width: 37px; padding: 3px 0 2px; border-radius: 10px;
   background: #0f1420; border: 2px solid #3a4a66; line-height: 1.1; }
 .wmap-level:hover:not(:disabled) { border-color: #4cc9f0; background: #2a5fa8; }
 .wmap-level.gold { border-color: #ffd166; }
@@ -759,3 +759,58 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .hangar-buy { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
 .hangar-msg { font-size: 13px; margin: 6px 0 0; color: #06d6a0; }
 .hangar-earn { margin: 8px 0 0; }
+/* 💡 why cards, 🧩 code, 🔧 fix, 🪪 licences */
+.why-card { position: absolute; top: 56px; right: 12px; z-index: 15; width: 340px; background: #0f1420f2; border: 2px solid #ffd166;
+  border-radius: 14px; padding: 10px 12px; font-size: 14px; box-shadow: 0 4px 24px #0008; }
+.why-card p { margin: 6px 0; line-height: 1.35; }
+.why-head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.why-icon { font-size: 26px; }
+.why-try { color: #06d6a0; }
+.why-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.play .lesson-left { max-width: none; max-height: calc(100% - 330px); overflow-y: auto; overflow-x: hidden; }
+.lesson-panel { width: 360px; padding: 10px 12px; background: #0f1420f2; }
+.lesson-panel p { margin: 6px 0; }
+.lesson-head { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.code-palette { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.code-palette button { font-size: 12px; padding: 3px 7px; border-radius: 8px; background: #1b2333; border: 1px solid #3a4a66; }
+.code-palette button:hover:not(:disabled) { border-color: #4cc9f0; }
+.code-prog, .code-body { list-style: decimal; margin: 4px 0; padding-left: 22px; }
+.code-body { list-style: lower-alpha; border-left: 3px solid #c77dff; margin-left: 4px; }
+.code-row { margin: 2px 0; font-size: 13px; }
+.code-line { display: flex; align-items: center; gap: 5px; background: #1b2333; border: 1px solid #3a4a66; border-radius: 8px; padding: 2px 6px; }
+.code-row.active > .code-line { border-color: #ffd166; background: #ffd16633; }
+.code-row.repeat > .code-line { border-color: #c77dff; }
+.code-row.into > .code-line { box-shadow: 0 0 0 2px #c77dff; }
+.code-name { min-width: 64px; }
+.code-row.repeat .code-name { cursor: pointer; text-decoration: underline dotted; }
+.code-num { display: inline-flex; align-items: center; gap: 3px; }
+.code-num button, .code-tools button { padding: 0 6px; font-size: 12px; border-radius: 6px; }
+.code-tools { margin-left: auto; display: inline-flex; gap: 2px; }
+.code-drop { list-style: none; font-size: 12px; color: #9aa5b8; padding: 2px 0; }
+.code-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.code-foot .good { color: #06d6a0; }
+.lesson-result { margin-top: 8px; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
+.lesson-result.ok { background: #06d6a022; border: 1px solid #06d6a0; }
+.lesson-result.bad { background: #ef476f22; border: 1px solid #ef476f; }
+.lesson-result .stars { color: #ffd166; }
+.fix-slider { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 14px; }
+.fix-slider input { width: 100%; }
+.fix-value { color: #ffd166; font-size: 18px; }
+.fix-scale { display: flex; justify-content: space-between; }
+.fix-way { font-weight: 800; color: #ffd166; margin: 4px 0; }
+.fix-chart { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.fix-chart canvas { width: 300px; height: 110px; background: #0f1420; border-radius: 6px; }
+.wmap-licences { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-right: 6px; }
+.lic-chip { font-size: 11px; padding: 2px 7px; opacity: 0.75; }
+.lic-chip.earned { opacity: 1; border: 1px solid #ffd166; color: #ffd166; }
+.lic-modal { background: #0f1420; border: 1px solid #3a4a66; border-radius: 14px; padding: 12px; width: min(860px, 94vw); }
+.lic-name { margin-left: auto; width: 180px; }
+.lic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 10px; }
+.lic-card { background: #1b2333; border: 2px solid #3a4a66; border-radius: 12px; padding: 10px; }
+.lic-card.earned { border-color: #ffd166; background: linear-gradient(135deg, #3a2f0b, #1b2333 60%); }
+.lic-top { display: flex; align-items: center; gap: 8px; }
+.lic-top > span:last-child { display: flex; flex-direction: column; }
+.lic-icon { font-size: 34px; }
+.lic-holder { margin-top: 6px; font-size: 14px; }
+.lic-grownup { color: #4cc9f0; }
+.path-lics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }

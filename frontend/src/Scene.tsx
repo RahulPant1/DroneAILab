@@ -7,6 +7,7 @@
 
 import { DizzyStars, FxLayer, emoteRoll } from './Fx';
 import { LookTrail, ToyHat, Underglow } from './Looks';
+import { FixTarget } from './Lessons';
 import { PAINT, showroom, useLooks } from './looks';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -570,7 +571,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
       )}
       <group rotation={ENU_TO_THREE}>
         {!toy && <Axes />}
-        {toy && <FxLayer />}{toy && <LookTrail />}{/* ✨ sparkles, bursts, confetti (🎮 Play only) */}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
+        {toy && <FxLayer />}{toy && <LookTrail />}{toy && <FixTarget />}{/* ✨ sparkles, bursts, confetti (🎮 Play only) */}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
         <CourseLayer />
         <WindArrow />
         <GhostDrone armLength={armLength} />

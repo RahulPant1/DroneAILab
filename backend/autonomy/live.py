@@ -33,7 +33,11 @@ from backend.games.race import TRACKS, Race
 from backend.autonomy import avoid as avoidmod
 from backend.games import chase as chasemod
 from backend.games import trail as trailmod
+from backend.games import coding as codingmod
+from backend.games import repair as repairmod
 from backend.games import wallet as walletmod
+from backend.games import why as whymod
+from backend.sim.control import CascadedController
 from backend.games import worlds as worldsmod
 
 from .agile import METHOD_NAMES as AGILE_NAMES
@@ -145,6 +149,12 @@ class MissionSim(RealtimeSim):
         self._stars_seen: int | None = None  # ⭐ on the world map at the last check (None = not checked yet)
         self._stars_next_check = 0.0  # time.monotonic() of the next check
         self.purse = {"coins": 0, "stars": 0}  # 🪙 wallet + ⭐ map total, for the Play top bar
+        self.code: codingmod.CodeGame | None = None  # 🧩 a code-the-drone level (its course is a race track)
+        self.repair: repairmod.RepairGame | None = None  # 🔧 a fix-the-drone level (one controller setting is wrong)
+        self.why: dict | None = None  # 💡 the latest "why did that happen?" card (games/why.py)
+        self._why_n = 0
+        self._lap = {"vmax": 0.0, "tilt": 0.0, "offsets": []}  # this race attempt, for its why card
+        self._last_vel = np.zeros(3)  # the velocity one step before a crash (for the crash card)
         self.coin_score = 0
         self._coins_version = 0
         self._coins_sent = -1
@@ -197,6 +207,13 @@ class MissionSim(RealtimeSim):
         self._photos_sent = -1
         self._in_no_fly = None
         super().reset(config, seed)  # start_state() may use a pending retry's safe spot
+        self._lap = {"vmax": 0.0, "tilt": 0.0, "offsets": []}
+        if getattr(self, "repair", None) is not None:
+            self._apply_repair()  # 🔧 the broken (or half-fixed) controller survives a reset
+            if self.repair.phase in ("takeoff", "move"):
+                self.repair.phase = "idle"  # a reset (or a crash) ends the test flight
+        if getattr(self, "code", None) is not None and self.code.run is not None and self.code.run.status == "running":
+            self.code.run.status, self.code.run.message = "stopped", "⏹ Stopped by the reset."
         self._retry_at_s, self._retry_pose = None, None
         self._safe_spots.clear()
         self._safe_next_s = 0.0
@@ -389,17 +406,29 @@ class MissionSim(RealtimeSim):
         """Check the rings once per physics step, on the TRUE position (passing a ring is a physical fact)."""
         pos = s.pos_m.copy()
         if self._race_prev_pos is not None:
-            auto = self.agile_phase == "fly"
+            coded = self.code is not None and self.code.run is not None and self.code.run.status == "running"
+            auto = self.agile_phase == "fly" or coded  # 🧩 a program's lap is an autopilot lap (never a best time)
             armed = auto or (self.pilot.sp.armed and self.agile_phase is None)  # the clock waits while it climbs to the start
             before = self.race.next_ring
             for msg in self.race.update(self._race_prev_pos, pos, s.time_s, armed, autopilot=auto):
                 self.notices.append(msg)
                 self.pilot.message = msg
+            if self.race.start_t_s is not None and self.race.finish_s is None:  # 💡 this attempt, for its card
+                lap = self._lap
+                lap["vmax"] = max(lap["vmax"], float(math.hypot(s.vel_m_s[0], s.vel_m_s[1])))
+                roll, pitch, _ = s.euler_rad()
+                lap["tilt"] = max(lap["tilt"], math.degrees(max(abs(roll), abs(pitch))))
             if self.race.next_ring > before:  # ✨ a burst in the ring it just went through
-                self._emit("ring", self.race.rings[before].centre)
+                ring = self.race.rings[before]
+                self._emit("ring", ring.centre)
+                self._lap["offsets"].append(float(np.linalg.norm(pos - ring.centre)))
             if self.race.finish_s is not None and not self._race_done_fx:
                 self._race_done_fx = True
                 self._emit("best" if self.race.new_best else "finish", pos)
+                if not auto:
+                    r = self.race
+                    self._set_why(whymod.race_card(self._why_n, self._lap["vmax"], self._lap["tilt"], self._lap["offsets"],
+                                                   r.splits_s, r.rings[0].radius_m if r.rings else 0.9))
         self._race_prev_pos = pos
 
     # ---- 🏔 terrain (sim/terrain.py) ----
@@ -815,8 +844,16 @@ class MissionSim(RealtimeSim):
         raise ValueError("Chase: start, retry, follow, you, spotlight, method or stop.")
 
     def _end_chase(self) -> None:
+        """Every scene change comes through here (course, race, terrain, open world, deliveries, explore, chase), so it
+        also ends a 🧩 code or 🔧 fix-it level (those start their own scene afterwards)."""
         if getattr(self, "chase", None) is not None:
             self.chase = None
+        self.code = None
+        rp = getattr(self, "repair", None)
+        if rp is not None:
+            self.repair = None
+            if rp.level.wind_m_s:
+                self.set_wind(0.0, 0.0, 0.0)  # the level's wind goes with it
 
     def _chase_crash(self) -> None:
         if getattr(self, "chase", None) is not None:
@@ -1031,12 +1068,25 @@ class MissionSim(RealtimeSim):
         except Exception:  # noqa: BLE001 — a bad save file must never stop the sim
             return
         before, self._stars_seen = self._stars_seen, total
-        if before is None or total <= before:
+        if before is None:  # first look since the server started: remember what's already earned, quietly
+            try:
+                walletmod.new_licences([lic["id"] for lic in worldsmod.licences() if lic["earned"]])
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        if total <= before:
             return
         said = [f"🪙 +{paid} coins for {total - before} new ⭐ (you have {self.purse['coins']} 🪙)."] if paid else []
         for title in worldsmod.open_worlds(total)[len(worldsmod.open_worlds(before)):]:
             said.append(f"🔓 {title} is open! Find it on the 🗺 world map.")
             self._emit("best", self.state.pos_m)
+        try:
+            lics = {lic["id"]: lic for lic in worldsmod.licences()}
+            for lid in walletmod.new_licences([i for i, lic in lics.items() if lic["earned"]]):
+                said.append(f"🪪 You earned your {lics[lid]['icon']} {lics[lid]['title']} licence!")
+                self._emit("best", self.state.pos_m)
+        except Exception:  # noqa: BLE001 — a bad save file must never stop the sim
+            pass
         if said:
             self.notices += said
             self.pilot.message = " ".join(said)  # Play's big message line
@@ -1064,6 +1114,8 @@ class MissionSim(RealtimeSim):
         if self.auto_retry and self.trail is None and self.follower is None:
             self._retry_at_s = s.time_s + RETRY_AFTER_S
             self._retry_pose = self._safe_pose(s)
+            v = self._last_vel
+            self._set_why(whymod.crash_card(kind, float(math.hypot(v[0], v[1])), float(-v[2])))
 
     def _safe_pose(self, s: State) -> tuple[float, float, float] | None:
         """A clear spot on the ground where it flew a few seconds before the crash (None = the usual start)."""
@@ -1087,6 +1139,139 @@ class MissionSim(RealtimeSim):
         self.notices.append(msg)
         self.pilot.message = msg
         self._emit("respawn", self.state.pos_m if pose is None else (pose[0], pose[1], self.state.pos_m[2]))
+
+    # ---- 💡 why cards, 🧩 code the drone, 🔧 fix the drone ----
+
+    def _set_why(self, card: dict) -> None:
+        self._why_n += 1
+        self.why = {**card, "n": self._why_n}
+
+    def code_command(self, action: str, level=None, program=None) -> str:
+        """start {level} | run {program} | stop."""
+        if action == "start":
+            lv = codingmod.BY_ID.get(str(level))
+            if lv is None:
+                raise ValueError(f"Unknown code level '{level}'. Choose one of: {', '.join(codingmod.BY_ID)}.")
+            self.load_race(lv.track)  # its rings and pad (this also ends any other game)
+            self.code = codingmod.CodeGame(lv.id)
+            msg = f"🧩 {lv.title}: {lv.goal} {lv.hint}"
+            self.pilot.message = msg
+            return msg
+        if self.code is None:
+            raise ValueError("Start a 🧩 code level first (on the 🗺 world map).")
+        if action == "run":
+            prog = codingmod.check_program(program)  # a bad program is refused before anything moves
+            self.reset()  # back on the start pad, the race restarted
+            _, _, yaw = self.state.euler_rad()
+            msg = self.code.start(prog, (float(self.state.pos_m[0]), float(self.state.pos_m[1])), yaw)
+            self.pilot.message = msg
+            return msg
+        if action == "stop":
+            run = self.code.run
+            if run is not None and run.status == "running":
+                run.status, run.message = "stopped", "⏹ Stopped."
+            if self.pilot.mode in ("takeoff", "hover"):
+                self.pilot.hover(self.sim.estimate)
+            return "⏹ Program stopped."
+        raise ValueError("Code: start, run or stop.")
+
+    def fix_command(self, action: str, level=None, value=None) -> str:
+        """start {level} | set {value} | test."""
+        if action == "start":
+            lv = repairmod.BY_ID.get(str(level))
+            if lv is None:
+                raise ValueError(f"Unknown fix-it level '{level}'. Choose one of: {', '.join(repairmod.BY_ID)}.")
+            self.load_course(None)  # an empty field (this also ends any other game)
+            self.repair = repairmod.RepairGame(lv.id)
+            if lv.wind_m_s:
+                self.set_wind(lv.wind_m_s, 90.0, 0.0)  # blowing toward north
+            self.reset()  # with the broken controller
+            msg = f"{lv.icon} {lv.title}: {lv.story} Move the slider, then press 🧪 Test flight."
+            self.pilot.message = msg
+            return msg
+        rp = self.repair
+        if rp is None:
+            raise ValueError("Start a 🔧 fix-it level first (on the 🗺 world map).")
+        if action == "set":
+            msg = rp.set_value(value)
+            self._apply_repair()  # at once, even in the air: you can feel the change
+            return msg
+        if action == "test":
+            if rp.phase in ("takeoff", "move"):
+                return "A test flight is already going."
+            self.reset()
+            rp.start_test(self.state.time_s)
+            self.pilot.takeoff(self.sim.estimate, repairmod.TEST_ALT_M)
+            msg = "🧪 Test flight: take off, fly to the target, hold still for 8 s."
+            self.pilot.message = msg
+            return msg
+        raise ValueError("Fix: start, set or test.")
+
+    def _apply_repair(self) -> None:
+        """The controller with the level's one wrong (or fixed) setting; the parcel the controller isn't told about."""
+        rp = self.repair
+        self.sim.controller = CascadedController(repairmod.controller_config(self.config, rp.level, rp.value))
+        self.sim.physics.set_payload(rp.level.payload_kg)
+
+    def _update_lessons(self, s: State) -> None:
+        """50 Hz: a running program drives the pilot; a test flight takes off, flies, holds and is judged."""
+        t, est = s.time_s, self.sim.estimate
+        cg = self.code
+        if cg is not None and cg.run is not None:
+            run = cg.run
+            if run.status == "running":
+                msg = run.update(t, self.pilot, est, s)
+                if msg:
+                    self.notices.append(msg)
+                    self.pilot.message = msg
+            if run.status in ("done", "error") and cg.result is None:
+                r = self.race
+                finished = r is not None and r.finish_s is not None
+                missed = (r.next_ring + 1) if r is not None and r.next_ring < len(r.rings) else None
+                res = cg.finish(finished, missed)
+                if run.status == "error":
+                    self._set_why({"icon": "🐞", "title": "A bug! (every programmer gets them)", "lesson": "",
+                                   "text": f"{run.message.lstrip('⚠ ')} Computers do exactly what the program says, "
+                                           "not what we meant.", "try": "Fix that block and press ▶ Run again."})
+                else:
+                    self._set_why(whymod.code_card(res, cg.level.title))
+                stars = "⭐" * res["stars"]
+                msg = (f"🧩 Solved with {res['blocks']} blocks! {stars}" if finished else
+                       "🧩 Not quite: " + ("a step went wrong." if run.status == "error" else
+                                           f"it missed {'ring ' + str(missed) if missed else 'the pad'}."))
+                self.notices.append(msg)
+                self.pilot.message = msg
+        rp = self.repair
+        if rp is None:
+            return
+        if rp.phase == "takeoff":
+            waited = t - rp.t0
+            up = s.pos_m[2] > 0.3
+            if (abs(s.pos_m[2] - repairmod.TEST_ALT_M) < 0.15 and waited > 3.0) or (waited > 6.0 and up):
+                rp.phase, rp.t0 = "move", t
+                tx, ty = rp.level.target
+                self.pilot.set_target(tx, ty, repairmod.TEST_ALT_M)
+            elif waited > repairmod.TAKEOFF_TIMEOUT_S:
+                self._repair_result(rp.finish(took_off=False))
+        elif rp.phase == "move":
+            rp.record(t, s)
+            if t - rp.t0 >= repairmod.HOLD_S:
+                self._repair_result(rp.finish(took_off=True))
+        elif rp.phase == "landing" and s.on_ground and self.pilot.mode == "idle":
+            rp.phase = "idle"
+
+    def _repair_result(self, r: dict) -> None:
+        if self.pilot.mode in ("takeoff", "hover"):
+            self.pilot.land(self.sim.estimate)
+        elif self.pilot.mode != "land":
+            self.pilot = self._new_pilot()  # it never got up: motors off
+        msg = ("✅ Fixed! " if r["passed"] else "❌ ") + r["headline"]
+        if r["passed"] and r["stars"]:
+            msg += " " + "⭐" * r["stars"]
+        self.notices.append(msg)
+        self.pilot.message = msg
+        if r["passed"]:
+            self._emit("best", self.state.pos_m)
 
     # ---- 📦 deliveries (games/delivery.py) ----
 
@@ -1648,6 +1833,8 @@ class MissionSim(RealtimeSim):
             self._update_trail(s, dt_s)
         if self.chase is not None and self._dl_step % 10 == 0:  # 50 Hz
             self._update_chase(s, dt_s * 10)
+        if (self.code is not None or self.repair is not None) and self._dl_step % 10 == 0:  # 50 Hz
+            self._update_lessons(s)
         self._no_fly_check(s)
         if self.camera_on and s.time_s >= self._camera_next_s:
             self._camera_next_s = s.time_s + CAMERA_SEND_EVERY_S
@@ -1714,6 +1901,7 @@ class MissionSim(RealtimeSim):
             self._crashed(s, "crash")
         elif sp.armed and not crashed:
             self._remember_safe_spot(s)
+            self._last_vel = s.vel_m_s.copy()
         return sp
 
     def _agile_snapshot(self) -> dict | None:
@@ -1795,6 +1983,10 @@ class MissionSim(RealtimeSim):
             return self.start_delivery(str(args.get("action", "start")))
         if cmd == "trail":
             return self.trail_command(str(args.get("action", "start")), args.get("chapter"))
+        if cmd == "code":
+            return self.code_command(str(args.get("action", "start")), args.get("level"), args.get("program"))
+        if cmd == "fix":
+            return self.fix_command(str(args.get("action", "start")), args.get("level"), args.get("value"))
         if cmd == "goto_point" and self.trail_locks_autopilot():
             return TRAIL_LOCKED
         if cmd == "travel_mode":
@@ -1844,6 +2036,9 @@ class MissionSim(RealtimeSim):
         snap["race"] = self.race.status(self.state.time_s) if self.race else None
         snap["fx"] = list(self.fx)  # ✨ the UI draws each new number once
         snap["purse"] = self.purse  # 🪙 coins in the wallet, ⭐ on the world map
+        snap["why"] = self.why  # 💡 the latest "why did that happen?" card
+        snap["code"] = self.code.snapshot() if self.code is not None else None
+        snap["fix"] = self.repair.snapshot() if self.repair is not None else None
         snap["retry_in_s"] = round(max(0.0, self._retry_at_s - self.state.time_s), 1) if self._retry_at_s is not None else None
         snap["agile"] = self._agile_snapshot()
         snap["explore"] = self._explore_snapshot()

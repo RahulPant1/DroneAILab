@@ -325,7 +325,7 @@ def system_prompt(ctx: dict) -> str:
     return SYSTEM_PROMPT.format(
         now=now, actions="\n".join(f"- {k}: {v[0]}" for k, v in ACTIONS.items()),
         courses=_names({k: v["title"] for k, v in SCENARIOS.items()}),
-        tracks=_names({k: v["title"] for k, v in TRACKS.items()}), methods=_names(AGILE_NAMES),
+        tracks=_names({k: v["title"] for k, v in TRACKS.items() if not v.get("code")}), methods=_names(AGILE_NAMES),
         planners=_names(PLANNER_NAMES), shapes=_names(SHAPE_NAMES), worlds=_names({k: w.title for k, w in EXPLORE_WORLDS.items()}),
         locals=_names(LOCAL_PLANNERS), locs=_names(LOCALISATION), max_actions=MAX_ACTIONS)
 
@@ -348,7 +348,7 @@ def json_schema() -> dict:
             "metres": {"type": "number"}, "degrees": {"type": "number"}, "height_m": {"type": "number"},
             "course": {"type": "string", "enum": list(SCENARIOS)},
             "planner": {"type": "string", "enum": list(PLANNERS)},
-            "track": {"type": "string", "enum": list(TRACKS)},
+            "track": {"type": "string", "enum": [k for k in TRACKS if not TRACKS[k].get("code")]},
             "method": {"type": "string", "enum": list(AGILE_NAMES)},
             "count": {"type": "integer"}, "shape": {"type": "string", "enum": list(SHAPE_NAMES)},
             "world": {"type": "string", "enum": list(EXPLORE_WORLDS)},
@@ -451,7 +451,7 @@ def check(action: dict, ctx: dict) -> dict:
         a["planner"] = action.get("planner") if action.get("planner") in PLANNERS else "astar"
     elif name == "race":
         if action.get("track") not in TRACKS:
-            raise VoiceError(f"I know these race tracks: {', '.join(v['title'] for v in TRACKS.values())}.")
+            raise VoiceError(f"I know these race tracks: {', '.join(v['title'] for v in TRACKS.values() if not v.get('code'))}.")
         a["track"] = action["track"]
     elif name == "race_autopilot":
         a["method"] = action.get("method") if action.get("method") in AGILE_NAMES else "geometric"

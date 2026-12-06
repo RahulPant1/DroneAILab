@@ -110,10 +110,27 @@ TRACKS: dict[str, dict] = {
 }
 
 
+# 🧩 Code-the-drone courses (games/coding.py): flown by a program, not by hand. Hidden from the race lists.
+TRACKS.update({
+    "code_straight": {"code": True, "title": "Code: straight on", "start": (0.0, 0.0),
+                      "rings": [Ring(3, 0, 2), Ring(6, 0, 2)], "pad": (9.0, 0.0), "tip": "Program it: take off, forward, land."},
+    "code_corner": {"code": True, "title": "Code: round the corner", "start": (0.0, 0.0),
+                    "rings": [Ring(3, 0, 2), Ring(6, 3, 2, 90)], "pad": (6.0, 6.0), "tip": "Forward, turn left, forward."},
+    "code_over": {"code": True, "title": "Code: up and over", "start": (0.0, 0.0),
+                  "rings": [Ring(3, 0, 2), Ring(6, 0, 4), Ring(9, 0, 2)], "pad": (11.0, 0.0), "tip": "Forward, up, forward, down."},
+    "code_square": {"code": True, "title": "Code: square dance", "start": (0.0, 0.0),
+                    "rings": [Ring(2, 0, 2, 0), Ring(4, 2, 2, 90), Ring(2, 4, 2, 180), Ring(0, 2, 2, 270)], "pad": (0.0, 0.0),
+                    "tip": "Four sides the same: a repeat?"},
+    "code_stairs": {"code": True, "title": "Code: up the stairs", "start": (0.0, 0.0),
+                    "rings": [Ring(1.5, 0, 2), Ring(4.5, 0, 3), Ring(7.5, 0, 4)], "pad": (9.0, 0.0), "tip": "Forward 3, up 1, again..."},
+})
+HAND_TRACKS = [k for k, v in TRACKS.items() if not v.get("code")]  # the ones you race by hand (lists, voice, API)
+
+
 def stars_for(track_id: str, time_s: float | None) -> int:
     """⭐ for finishing, ⭐⭐ and ⭐⭐⭐ for finishing fast. The times are ~2.2x and ~1.3x a careful autopilot that
     stops at every ring (measured in the live sim at 3 m/s), so 3 stars needs smooth flying, not luck."""
-    if time_s is None or track_id not in TRACKS:
+    if time_s is None or "stars_s" not in TRACKS.get(track_id, {}):
         return 0
     two, three = TRACKS[track_id]["stars_s"]
     return 1 + (time_s <= two) + (time_s <= three)
@@ -122,7 +139,7 @@ def stars_for(track_id: str, time_s: float | None) -> int:
 def stars_text(track_id: str, n: int) -> str:
     """'⭐⭐☆ (⭐⭐⭐ under 7 s)': what you got, and what the next star needs."""
     got = "⭐" * n + "☆" * (3 - n)
-    if n >= 3 or track_id not in TRACKS:
+    if n >= 3 or "stars_s" not in TRACKS.get(track_id, {}):
         return got
     two, three = TRACKS[track_id]["stars_s"]
     return f"{got} ({'⭐⭐ under ' + str(two) if n < 2 else '⭐⭐⭐ under ' + str(three)} s)"
@@ -227,7 +244,8 @@ class Race:
             "start": list(self.track["start"]),
             "rings": [r.to_dict() for r in self.rings],
             "pad": list(self.pad) if self.pad is not None else None,
-            "stars_s": list(self.track["stars_s"]),
+            "stars_s": list(self.track["stars_s"]) if "stars_s" in self.track else None,
+            "code": bool(self.track.get("code")),
         }
 
     def status(self, t_s: float) -> dict:

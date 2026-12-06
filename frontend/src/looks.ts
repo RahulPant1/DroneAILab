@@ -22,7 +22,11 @@ export interface ShopData { coins: number; wear: Wear; slots: { id: Slot; title:
 
 export interface MapLevel { id: string; icon: string; title: string; start: { cmd: string } & Record<string, unknown>; stars: number; how: string; best: string; locked: boolean }
 export interface MapWorld { id: string; number: number; icon: string; title: string; need: number; open: boolean; stars: number; max: number; levels: MapLevel[] }
-export interface MapData { worlds: MapWorld[]; stars: number; max: number; next_world: { title: string; need: number; number: number } | null; coins: number; star_coins: number }
+export interface Licence {
+  id: string; icon: string; title: string; blurb: string; earned: boolean; levels: number; of: number; worlds: string[];
+  stage: { id: string; number: number; icon: string; title: string };
+}
+export interface MapData { licences: Licence[]; worlds: MapWorld[]; stars: number; max: number; next_world: { title: string; need: number; number: number } | null; coins: number; star_coins: number }
 
 async function call<T>(url: string, body?: unknown): Promise<T> {
   const r = await fetch(url, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

@@ -20,6 +20,7 @@ import ChaseCards from './ChaseHud';
 import TrailCards from './TrailHud';
 import { speak, useVoice } from './Voice';
 import { Hangar, WorldMap } from './WorldMap';
+import { CodePanel, FixPanel, WhyCard } from './Lessons';
 
 type SceneCard = { id: string; icon: string; label: string; tip: string; run: () => void };
 const FREE_FLY: SceneCard = { id: 'free', icon: '🎈', label: 'Free fly', tip: 'Just you, the drone and a big field',
@@ -161,8 +162,11 @@ export default function Play({ armLength }: { armLength: number }) {
     if (flying) setScenesOpen(false); // out of the way once you're in the air
   }, [flying]);
   // short, on one line: the panels on the left already give a game's details
-  const where = s?.chase ? '🎯 Chase' : s?.trail && trail ? '🗺 Adventure trail' : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
-  const hint = flying ? 'Press 🎙 Talk and say where to go: “forward 5”, “up”, “come home”' : 'Press 🎙 Talk and say “take off”!';
+  const where = s?.code ? `🧩 ${s.code.title}` : s?.fix ? `🔧 ${s.fix.title}` : s?.chase ? '🎯 Chase' : s?.trail && trail ? '🗺 Adventure trail' : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
+  const hint = s?.code ? (s.code.status === 'running' ? '🧩 Your program is flying the drone' : '🧩 Build your program on the left, then press ▶ Run')
+    : s?.fix && s.fix.phase !== 'idle' ? '🧪 Test flight: watch how it flies'
+    : s?.fix && !flying ? '🔧 Move the slider, then press 🧪 Test flight'
+    : flying ? 'Press 🎙 Talk and say where to go: “forward 5”, “up”, “come home”' : 'Press 🎙 Talk and say “take off”!';
   const reply = v.busy || (v.reply ? v.reply.say : hint);
   const guessOff = s?.est_pos_m ? Math.hypot(s.est_pos_m[0] - s.pos_m[0], s.est_pos_m[1] - s.pos_m[1], s.est_pos_m[2] - s.pos_m[2]) : 0;
   // say "Arrived!" / "Can't get there" out loud
@@ -189,7 +193,10 @@ export default function Play({ armLength }: { armLength: number }) {
         <ChaseCards talk={v.talk} />
         {videosOpen && <div className="play-modal" onClick={() => setVideosOpen(false)}><div onClick={(e) => e.stopPropagation()}><Recordings onClose={() => setVideosOpen(false)} /></div></div>}
         {hangarOpen ? <div className="nav-left"><Hangar onClose={() => setHangarOpen(false)} /></div>
+          : s?.code ? <div className="nav-left lesson-left"><CodePanel code={s.code} /></div>
+          : s?.fix ? <div className="nav-left lesson-left"><FixPanel fix={s.fix} /></div>
           : showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
+        <WhyCard hidden={scenesOpen || hangarOpen} />
         <FlowView />
         <CameraView />
 

@@ -30,8 +30,8 @@ def test_race_stars_come_from_the_time():
 
 
 def test_every_track_has_star_times_a_careful_flight_can_reach():
-    for tid, tr in race.TRACKS.items():
-        two, three = tr["stars_s"]
+    for tid in race.HAND_TRACKS:
+        two, three = race.TRACKS[tid]["stars_s"]
         assert 0 < three < two, tid
 
 
