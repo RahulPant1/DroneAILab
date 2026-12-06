@@ -51,11 +51,11 @@ def _segment_free(boxes: list[Box], a: Point, b: Point, keep_out_m: float, step_
 
 
 def astar_leg(start: Point, goal: Point, boxes: list[Box], cruise_alt_m: float, info: PlanInfo,
-              resolution_m: float = GRID_RESOLUTION_M) -> list[Point]:
+              resolution_m: float = GRID_RESOLUTION_M, margin_m: float = SAFETY_MARGIN_M) -> list[Point]:
     """Shortest safe route between two points on a grid, then shortened with straight-line shortcuts.
     A coarser grid (resolution_m) lets it plan across a whole farm."""
     tall = [b for b in boxes if b.blocks_altitude(cruise_alt_m)]
-    keep_out = DRONE_RADIUS_M + SAFETY_MARGIN_M
+    keep_out = DRONE_RADIUS_M + margin_m
     for name, p in (("start", start), ("goal", goal)):
         if not _free(tall, *p, keep_out - 1e-9):
             raise PlanningError(f"The {name} point ({p[0]:.1f}, {p[1]:.1f}) is too close to an obstacle (needs {keep_out:.1f} m of space).")
@@ -127,8 +127,9 @@ def astar_leg(start: Point, goal: Point, boxes: list[Box], cruise_alt_m: float, 
 
 
 def plan_route(waypoints: list[Point], boxes: list[Box], planner: str, cruise_alt_m: float,
-               resolution_m: float = GRID_RESOLUTION_M) -> tuple[list[Point], PlanInfo]:
-    """The full planned route through all waypoints (for 'potential', just the waypoints themselves)."""
+               resolution_m: float = GRID_RESOLUTION_M, margin_m: float = SAFETY_MARGIN_M) -> tuple[list[Point], PlanInfo]:
+    """The full planned route through all waypoints (for 'potential', just the waypoints themselves).
+    margin_m: the gap A* keeps between the drone's edge and any obstacle."""
     info = PlanInfo(planner=planner)
     if planner in ("straight", "potential"):
         return list(waypoints), info
@@ -137,7 +138,7 @@ def plan_route(waypoints: list[Point], boxes: list[Box], planner: str, cruise_al
     started = time.perf_counter()
     route = [waypoints[0]]
     for a, b in zip(waypoints, waypoints[1:]):
-        route += astar_leg(a, b, boxes, cruise_alt_m, info, resolution_m)[1:]
+        route += astar_leg(a, b, boxes, cruise_alt_m, info, resolution_m, margin_m)[1:]
     info.planning_time_ms = (time.perf_counter() - started) * 1000.0
     info.grid_resolution_m = resolution_m
     return route, info

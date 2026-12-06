@@ -1,0 +1,44 @@
+{
+ "fs_on": {
+  "enabled": true,
+  "out_m": 60.0,
+  "rtl": true,
+  "messages": [
+   "GCS Failsafe",
+   "GCS Failsafe Cleared"
+  ],
+  "rtl_after_s": 4.4,
+  "rtl_at_m": 60.0,
+  "mode_after_link_back": "RTL",
+  "landed_from_home_m": 0.0
+ },
+ "fs_off": {
+  "enabled": false,
+  "out_m": 60.0,
+  "rtl": false,
+  "messages": [],
+  "mode_after_15s": "GUIDED",
+  "still_at_m": 60.0
+ },
+ "signing": {
+  "no_signing": {
+   "signed": false,
+   "ack": "accepted",
+   "mode": "LAND",
+   "obeyed": true
+  },
+  "signing_unsigned": {
+   "signed": false,
+   "ack": null,
+   "mode": "GUIDED",
+   "obeyed": false
+  },
+  "signing_signed": {
+   "signed": true,
+   "ack": "accepted",
+   "mode": "LAND",
+   "obeyed": true
+  },
+  "messages": []
+ }
+}

@@ -100,6 +100,7 @@ class Sitl:
 FRAMES = {  # SITL model -> extra default parameters on top of copter.parm (as ArduPilot's sim_vehicle.py does)
     "quad": [],
     "hexa": ["copter-hexa.parm"],
+    "calibration": [],  # SITL's calibration rig: a drone on a gimbal turned by servo 5-8 commands (sitl/compass_cal.py)
 }
 
 

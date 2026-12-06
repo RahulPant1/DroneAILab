@@ -633,3 +633,10 @@ main.play { flex: 1; min-height: 0; display: flex; }
 /* 👁 eyes-only travel */
 .avoid-panel { border: 1px solid #5a4a2a; margin-top: 6px; }
 .avoid-cam canvas { display: block; width: 192px; height: 144px; image-rendering: pixelated; border-radius: 6px; border: 1px solid #5a4a2a; background: #000; margin: 4px 0; }
+
+/* ---- 🎲 Monte Carlo: every run's path on the map ---- */
+.map-many { fill: none; stroke-width: 1; opacity: 0.35; }
+.map-many.ok { stroke: #06d6a0; }
+.map-many.bad { stroke: #ef476f; opacity: 0.7; }
+.sw.many-ok { background: #06d6a0; }
+.sw.many-bad { background: #ef476f; margin-left: 6px; }

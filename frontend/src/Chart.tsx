@@ -37,7 +37,8 @@ function TimeChart({ plot, runs, height = 220 }: { plot: PlotDef; runs: ChartRun
     const tables = runs.map((r) => [r.result.telemetry.t_s ?? [], ...seriesData(r.result, plot)] as AlignedData);
     const data = runs.length === 1 ? tables[0] : uPlot.join(tables);
 
-    const series: Options['series'] = [{ label: 't (s)' }];
+    const xLabel = plot.extra?.x_label ?? 'time (s)';
+    const series: Options['series'] = [{ label: plot.extra?.x_label ?? 't (s)' }];
     runs.forEach((run, ri) => {
       plot.series.forEach((s, si) => {
         const color = COLORS[si % COLORS.length];
@@ -58,7 +59,7 @@ function TimeChart({ plot, runs, height = 220 }: { plot: PlotDef; runs: ChartRun
       series,
       scales: { x: { time: false } },
       axes: [
-        { ...axisCommon, label: 'time (s)' },
+        { ...axisCommon, label: xLabel },
         { ...axisCommon, label: plot.y_label, size: 60 },
       ],
       cursor: { drag: { x: true, y: false } }, // drag to zoom, double-click to reset

@@ -44,6 +44,7 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
     extra.planned_route.forEach(([x, y]) => { xs.push(x); ys.push(y); });
     (extra.gates ?? []).forEach(([x, y, , r]) => { xs.push(x - r, x + r); ys.push(y - r, y + r); });
     extra.waypoints.forEach(([x, y]) => { xs.push(x); ys.push(y); });
+    (extra.many ?? []).forEach((m) => m.path.forEach(([x, y]) => { xs.push(x); ys.push(y); }));
     (extra.tags ?? []).forEach(([x, y]) => { xs.push(x); ys.push(y); });
     extra.obstacles.forEach((o) => { xs.push(o.x_min, o.x_max); ys.push(o.y_min, o.y_max); });
     (extra.fields ?? []).flat().forEach(([x, y]) => { xs.push(x); ys.push(y); });
@@ -116,6 +117,10 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
         {(extra.discovered ?? []).map(([x, y], i) => (
           <rect key={`d${i}`} x={x - 0.09} y={-y - 0.09} width={0.18} height={0.18} className="map-lidar-hit" />
         ))}
+        {(extra.many ?? []).map((m, i) => (
+          <polyline key={`many${i}`} points={m.path.map(([x, y]) => pt(x, y)).join(' ')}
+            className={m.ok ? 'map-many ok' : 'map-many bad'} />
+        ))}
         {paths.map((p, i) => (
           <polyline key={i} points={p.map(([x, y]) => pt(x, y)).join(' ')} className="map-flown"
             style={{ stroke: RUN_COLORS[i % 2], strokeDasharray: i === 1 ? '5 4' : undefined }} />
@@ -159,6 +164,9 @@ export default function MapPlot({ plot, runs }: { plot: PlotDef; runs: ChartRun[
         {runs.map((r, i) => (
           <span key={i}><i className="sw" style={{ background: RUN_COLORS[i % 2] }} /> {runs.length > 1 ? `${r.name}: flown` : 'flown path'}</span>
         ))}
+        {extra.many && (extra.many_label
+          ? <span><i className="sw many-ok" /> {extra.many_label}</span>
+          : <span><i className="sw many-ok" /> passed <i className="sw many-bad" /> failed ({extra.many.length} runs)</span>)}
         {extra.estimate && <span><i className="sw est" /> {extra.estimate_label ?? 'where it thought it was'}</span>}
         {extra.estimate_alt && <span><i className="sw est alt" /> {extra.estimate_alt_label ?? 'estimate (other run)'}</span>}
         {extra.tags && extra.tags_label && <span><i className="sw tag" /> {extra.tags_label}</span>}

@@ -117,6 +117,9 @@ class EKF:
         self.vel_resets = 0
         self._gps_last_ok_s = initial.time_s
         self._vel_last_ok_s = initial.time_s
+        # 🛡 Set from outside (spoofing.py): called with every GPS fix's innovations BEFORE fusing them:
+        # on_gps(pos_innov (2), pos_var (2), vel_innov (3) or None, vel_var (3) or None). None = nobody listening.
+        self.on_gps = None
 
     # -- interface shared with the complementary filter ---------------------------------------------------------
     @property
@@ -217,6 +220,11 @@ class EKF:
         past_p, past_v = self._past(self.gps_lag_s)
         e = self.est
         shift_p = e.pos_m[:2] - past_p[:2]
+        if self.on_gps is not None:
+            d = np.diag(self.P)
+            vi = None if vel_m_s is None else np.asarray(vel_m_s) - past_v
+            self.on_gps(np.asarray(xy_m) - past_p[:2], d[0:2] + self.r_gps_pos, vi,
+                        None if vi is None else d[3:6] + self.r_gps_vel)
         self._fuse_gps_pos(np.asarray(xy_m) + shift_p)
         if vel_m_s is not None:
             shift_v = e.vel_m_s - past_v

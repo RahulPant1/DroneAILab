@@ -17,6 +17,7 @@ import numpy as np
 from backend.sim.config import DroneConfig, get_preset
 from backend.sim.environment import EnvConfig
 from backend.sim.physics import State
+from backend.sim.sensors import SensorConfig
 from backend.sim.runner import RunResult, run_headless
 
 from .follower import Mission, MissionFollower
@@ -124,8 +125,11 @@ def run_mission(
     config: DroneConfig | None = None,
     env: EnvConfig | None = None,
     seed: int = 0,
+    sensors: SensorConfig | None = None,
+    margin_m: float = SAFETY_MARGIN_M,
 ) -> tuple[RunResult, PlanInfo, list[tuple[float, float]]]:
-    """Plan, fly and measure a mission. Returns (result, planning info, planned route)."""
+    """Plan, fly and measure a mission. Returns (result, planning info, planned route).
+    sensors: None = the controller sees the truth (as before); a SensorConfig = it flies on its estimate."""
     if planner not in PLANNERS:
         raise MissionError(f"Planner must be one of: {', '.join(PLANNERS)}.")
     validate_mission(mission)
@@ -133,7 +137,7 @@ def run_mission(
     try:
         # The lidar planner knows nothing before take-off: its first "plan" is the straight line.
         route, info = plan_route(mission.waypoints, mission.obstacles, "straight" if planner == "lidar" else planner,
-                                 mission.cruise_alt_m)
+                                 mission.cruise_alt_m, margin_m=margin_m)
         info.planner = planner
     except PlanningError as exc:
         raise MissionError(str(exc)) from None
@@ -141,7 +145,7 @@ def run_mission(
     follower = SenseFollower(mission, seed) if planner == "lidar" else MissionFollower(mission, route, planner)
     start = State.at(0.0)
     start.pos_m[:2] = mission.waypoints[0]
-    r = run_headless(cfg, follower, MAX_MISSION_S, seed, initial_state=start, env=env,
+    r = run_headless(cfg, follower, MAX_MISSION_S, seed, initial_state=start, env=env, sensors=sensors,
                      stop_when=lambda: follower.done, scenario={"duration_s": MAX_MISSION_S})  # fmt: skip
     r.events = sorted(r.events + follower.events, key=lambda e: e["t_s"])
 

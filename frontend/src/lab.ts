@@ -56,6 +56,9 @@ export interface ObstacleDef {
 }
 
 export interface MapExtra {
+  x_label?: string; // time charts: what the x axis is, when it isn't time (e.g. 'run number')
+  many?: { path: [number, number][]; ok: boolean }[]; // Monte Carlo: every run's path, green = passed, red = failed
+  many_label?: string; // when `many` isn't pass/fail runs (e.g. an MPC's plans): one legend entry with this text
   obstacles: ObstacleDef[];
   waypoints: [number, number][];
   planned_route: [number, number][];

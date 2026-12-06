@@ -116,6 +116,7 @@ class Sensors:
         self.step_count = 0
         self.gps_ok = True  # False = GPS outage: no fixes arrive (live view toggle)
         self.gps_glitch_m = np.zeros(2)  # added to GPS positions (a glitch: multipath, a bad satellite). Set from outside.
+        self.gps_vel_glitch_m_s = np.zeros(3)  # added to GPS velocities (🛡 a spoofer dragging the fix: spoofing.py)
         self.gps_vel_sigma = GPS_VEL_NOISE_M_S * k * cfg.gps_noise_scale
         # GPS velocity noise has its own random stream, so the other sensors' noise is exactly what it always was.
         self._vel_rng = rng.spawn(1)[0]
@@ -124,6 +125,11 @@ class Sensors:
         self.gps_drift_sigma = cfg.gps_drift_m * cfg.noise_scale
         self._gps_walk_m = self.gps_drift_sigma * rng.standard_normal(2) if self.gps_drift_sigma > 0 else np.zeros(2)
         self.gps_bias_m = self._gps_walk_m.copy()
+        # 🧭 Calibration lab (calibration.py), set from outside; None = a perfect, calibrated sensor (the default).
+        # compass_fn(truth) -> the heading the compass would report (a distorted magnetometer, tilt-compensated);
+        # accel_error = (bias m/s², scale) per axis: reading = scale * true + bias.
+        self.compass_fn = None
+        self.accel_error: tuple[np.ndarray, np.ndarray] | None = None
 
     def sample(self, truth: State, accel_world_m_s2: np.ndarray) -> Readings:
         """Take whichever readings are due this physics step (each sensor has its own rate)."""
@@ -141,10 +147,12 @@ class Sensors:
             rot = quat_to_rotation_matrix(truth.quat)
             specific_force_world = accel_world_m_s2 + np.array([0.0, 0.0, GRAVITY_M_S2])
             r.accel_m_s2 = rot.T @ specific_force_world + self.accel_sigma * self.rng.standard_normal(3)
+            if self.accel_error is not None:
+                r.accel_m_s2 = self.accel_error[1] * r.accel_m_s2 + self.accel_error[0]
         if r.new_baro:
             r.baro_m = float(truth.pos_m[2] + self.baro_sigma * self.rng.standard_normal())
         if r.new_compass:
-            yaw = quat_to_euler(truth.quat)[2]
+            yaw = quat_to_euler(truth.quat)[2] if self.compass_fn is None else self.compass_fn(truth)
             r.compass_rad = math.remainder(yaw + self.compass_sigma * self.rng.standard_normal(), 2 * math.pi)
         if r.new_gps:
             if self.gps_drift_sigma > 0:
@@ -153,5 +161,5 @@ class Sensors:
                 self._gps_walk_m = keep * self._gps_walk_m + self.gps_drift_sigma * math.sqrt(1 - keep * keep) * self.rng.standard_normal(2)
                 self.gps_bias_m += (self._gps_walk_m - self.gps_bias_m) * dt / GPS_DRIFT_SMOOTH_S
             r.gps_xy_m = truth.pos_m[:2] + self.gps_bias_m + self.gps_sigma * self.rng.standard_normal(2) + self.gps_glitch_m
-            r.gps_vel_m_s = truth.vel_m_s + self.gps_vel_sigma * self._vel_rng.standard_normal(3)
+            r.gps_vel_m_s = truth.vel_m_s + self.gps_vel_sigma * self._vel_rng.standard_normal(3) + self.gps_vel_glitch_m_s
         return r

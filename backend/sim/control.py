@@ -81,7 +81,9 @@ class Setpoint:
     acc_ff_m_s2: tuple[float, float, float] | None = None
     jerk_ff_m_s3: tuple[float, float, float] | None = None
     yaw_rate_ff_rad_s: float = 0.0
-    law: str = "cascade"  # "cascade" = the PID chain below; "geometric" = GeometricController (needs position_control)
+    law: str = "cascade"  # "cascade" = the PID chain below; "geometric" = GeometricController (needs position_control);
+    # "accel" = fly acc_ff_m_s2 exactly as given (no position feedback: an outer planner such as autonomy/mpc.py
+    # closes the loop itself), turned into thrust + attitude the geometric way
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -223,7 +225,7 @@ class CascadedController:
             self.reset()
             return np.zeros(4)
 
-        if sp.position_control and sp.law == "geometric":
+        if sp.position_control and sp.law in ("geometric", "accel"):
             thrust_n, q_des, rate_ff = self.geometric.update(est, sp, dt_s)
             roll_sp, pitch_sp, _ = quat_to_euler(q_des)
             self.last_tilt_sp_rad = (roll_sp, pitch_sp)
@@ -365,10 +367,13 @@ class GeometricController:
         ref_a = np.zeros(3) if sp.acc_ff_m_s2 is None else np.asarray(sp.acc_ff_m_s2, dtype=float)
         e_p = ref_p - est.pos_m
         e_v = ref_v - est.vel_m_s
-        if float(np.linalg.norm(e_p)) < GEO_LEARN_BELOW_M:
-            lim = GEO_MAX_I_M_S2 / GEO_KI
-            self.integral = np.clip(self.integral + e_p * dt_s, -lim, lim)
-        a_cmd = ref_a + drag_feedforward_m_s2(self.cfg, ref_v) + GEO_KP * e_p + GEO_KV * e_v + GEO_KI * self.integral
+        if sp.law == "accel":  # the outer planner already chose the acceleration (drag included)
+            a_cmd = ref_a.copy()
+        else:
+            if float(np.linalg.norm(e_p)) < GEO_LEARN_BELOW_M:
+                lim = GEO_MAX_I_M_S2 / GEO_KI
+                self.integral = np.clip(self.integral + e_p * dt_s, -lim, lim)
+            a_cmd = ref_a + drag_feedforward_m_s2(self.cfg, ref_v) + GEO_KP * e_p + GEO_KV * e_v + GEO_KI * self.integral
         a_cmd[2] = min(max(a_cmd[2], -MAX_SINK_ACCEL_M_S2), MAX_CLIMB_ACCEL_M_S2 + MAX_ACCEL_AGILE_M_S2)
 
         f_vec = m * (a_cmd + np.array([0.0, 0.0, GRAVITY_M_S2]))

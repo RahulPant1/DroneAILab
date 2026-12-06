@@ -278,6 +278,33 @@ Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "
   opt-in "movie maker" using the user's LTX video model (offline, never for sensors or physics; needs where/how it's
   installed, and an OK to call it).
 
+Software-learning list, APPROVED 2026-12-06 (user: "Implement all apart from last one which take lot of space - but keep
+it in roadmap"; estimates: 20-30 h of building, < 100 MB on disk, no new installs). Built one at a time, in this order:
+1. 🧭 Sensor calibration lab: compass hard/soft iron + motor interference (sphere vs ellipsoid fit, coverage, fitness,
+   compassmot), 6-position accelerometer, the flight effects (toilet bowl, fly-away); ArduPilot SITL cross-check.
+   DONE 2026-12-06: sim/calibration.py, Lab 22, sitl/compass_cal.py, docs/results/compass-cal.md, lesson 43.
+2. 📜 Onboard Lua scripts on ArduPilot SITL (geofence rules, an automatic figure-eight, a battery-sag check).
+   DONE 2026-12-06: sitl/lua/*.lua, sitl/lua_scripts.py, docs/results/lua-scripts.md, lesson 44.
+3. 📡 Radio link + MAVLink: a tiny ground station from raw bytes; distance, packet loss, latency, bandwidth;
+   lost-link failsafe; MAVLink signing.
+   DONE 2026-12-06: link/ (mavlink_raw, radio, flight), Lab 23, sitl/link_check.py, docs/results/link-check.md, lesson 45.
+4. 🎲 Robustness testing: thousands of random runs (seeds, wind, sensor faults), failure rates (≤ 3 workers: RAM).
+   DONE 2026-12-06: sim/montecarlo.py (≤ 3 spawn workers), Lab 24, lesson 46.
+5. 🛡 GPS spoofing detection from the EKF's own innovation checks (defensive).
+   DONE 2026-12-06: sim/spoofing.py, Lab 25, lesson 47.
+6. 🚁 System identification from flight logs (mass, drag, motor response) -> tuning.
+   DONE 2026-12-06: sim/sysid.py, Lab 26, lesson 48.
+7. 🎛 MPC controller vs the PID cascade at fast corners (the earlier roadmap item).
+   DONE 2026-12-06: autonomy/mpc.py, control law "accel", Lab 27, lesson 49.
+8. ⏱ Flight controller timing: loop rates, a task scheduler, a late 400 Hz loop.
+   DONE 2026-12-06: sim/fc_timing.py, Lab 28, lesson 50.
+9. 🆔 Remote ID broadcast + several pilots' plans checked against each other (simulation only).
+   DONE 2026-12-06: link/remoteid.py, autonomy/airspace.py, Lab 29, lesson 51.
+10. ✈ Fixed-wing / VTOL in DroneLab's own NumPy physics.
+   DONE 2026-12-06: sim/fixedwing.py, Lab 30, lesson 52 (Lab only; no 3D plane in the Fly view yet).
+NOT approved, kept for later: ✈ fixed-wing with ArduPilot's plane simulator (ArduPlane build, ~1-1.5 GB on disk);
+PX4 SITL (~5-10 GB); reinforcement learning (PyTorch CPU, ~0.7-1 GB installed).
+
 ---
 
 ## 6. Learning design
