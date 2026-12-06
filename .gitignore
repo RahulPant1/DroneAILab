@@ -21,3 +21,4 @@ data/twin/
 data/terrain/
 data/models/
 frontend/tsconfig.tsbuildinfo
+data/wallet.json

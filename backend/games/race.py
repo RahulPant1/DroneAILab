@@ -61,6 +61,7 @@ class Ring:
 # Built-in tracks: easy first. Every one starts on a pad at its start point, facing east.
 TRACKS: dict[str, dict] = {
     "flight_school": {
+        "stars_s": (35, 20),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "Flight school (start here!)",
         "start": (0.0, 0.0),
         # one new move per ring: straight on, a little left, up high, back down; then land
@@ -70,30 +71,35 @@ TRACKS: dict[str, dict] = {
                "Then land on the pad (L).",
     },
     "first_flight": {
+        "stars_s": (12, 7),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "First flight (3 rings in a row)",
         "start": (0.0, 0.0),
         "rings": [Ring(3, 0, 2), Ring(6, 0, 2), Ring(9, 0, 2)],
         "tip": "Take off, then hold W. All three rings are straight ahead at take-off height.",
     },
     "up_and_down": {
+        "stars_s": (16, 10),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "Up and down (use R and F)",
         "start": (0.0, 0.0),
         "rings": [Ring(3, 0, 1.5), Ring(6, 0, 3.0), Ring(9, 0, 1.5), Ring(12, 0, 3.0)],
         "tip": "Rings go low, high, low, high. Hold W and use R (up) and F (down) between them.",
     },
     "zig_zag": {
+        "stars_s": (18, 11),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "Zig-zag (use A and D)",
         "start": (0.0, 0.0),
         "rings": [Ring(3, 1.5, 2), Ring(6, -1.5, 2), Ring(9, 1.5, 2), Ring(12, -1.5, 2)],
         "tip": "Rings swap from left to right. Steer with A and D while you fly forward with W.",
     },
     "square_loop": {
+        "stars_s": (20, 12),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "Square loop (turn with Q and E)",
         "start": (0.0, 0.0),
         "rings": [Ring(4, 0, 2, 0), Ring(7, 3.5, 2.5, 90), Ring(4, 7, 2, 180), Ring(0.5, 3.5, 2.5, 270)],
         "tip": "Follow the arrows around a square. Turn with Q (left) so W still means 'forward'.",
     },
     "figure_eight": {
+        "stars_s": (45, 28),  # ⭐⭐ / ⭐⭐⭐ at or under these times (finishing = ⭐)
         "title": "Figure eight (8 rings, two heights in the middle)",
         "start": (-3.0, -3.0),
         "rings": [Ring(5, 3.5, 2.5, 0), Ring(8.5, 0, 2, 270), Ring(5, -3.5, 2.5, 180), Ring(0, 0, 3.4, 135),
@@ -102,6 +108,24 @@ TRACKS: dict[str, dict] = {
                "Hard by hand: try ✈ Autopilot to see a smooth trajectory fly it.",
     },
 }
+
+
+def stars_for(track_id: str, time_s: float | None) -> int:
+    """⭐ for finishing, ⭐⭐ and ⭐⭐⭐ for finishing fast. The times are ~2.2x and ~1.3x a careful autopilot that
+    stops at every ring (measured in the live sim at 3 m/s), so 3 stars needs smooth flying, not luck."""
+    if time_s is None or track_id not in TRACKS:
+        return 0
+    two, three = TRACKS[track_id]["stars_s"]
+    return 1 + (time_s <= two) + (time_s <= three)
+
+
+def stars_text(track_id: str, n: int) -> str:
+    """'⭐⭐☆ (⭐⭐⭐ under 7 s)': what you got, and what the next star needs."""
+    got = "⭐" * n + "☆" * (3 - n)
+    if n >= 3 or track_id not in TRACKS:
+        return got
+    two, three = TRACKS[track_id]["stars_s"]
+    return f"{got} ({'⭐⭐ under ' + str(two) if n < 2 else '⭐⭐⭐ under ' + str(three)} s)"
 
 
 def load_best_times(path: Path | None = None) -> dict[str, float]:
@@ -147,6 +171,7 @@ class Race:
         self.start_t_s: float | None = None
         self.finish_s: float | None = None
         self.new_best = False
+        self.stars = 0  # ⭐ earned by this lap (0 until a counted finish)
         self.splits_s: list[float] = []
 
     def update(self, p0: np.ndarray, p1: np.ndarray, t_s: float, armed: bool, autopilot: bool = False) -> list[str]:
@@ -184,7 +209,9 @@ class Race:
         self.new_best = save_best_time(self.track_id, elapsed, self.best_file)
         if self.new_best or self.best_s is None:
             self.best_s = round(elapsed, 2)
-        return [f"{lead}🏁 Finished in {elapsed:.1f} s!" + (" ⭐ New best time!" if self.new_best else f" (best: {self.best_s:.1f} s)")]
+        self.stars = stars_for(self.track_id, elapsed)
+        return [f"{lead}🏁 Finished in {elapsed:.1f} s! {stars_text(self.track_id, self.stars)}"
+                + (" 🏆 New best time!" if self.new_best else f" (best: {self.best_s:.1f} s)")]
 
     def elapsed_s(self, t_s: float) -> float:
         if self.finish_s is not None:
@@ -200,6 +227,7 @@ class Race:
             "start": list(self.track["start"]),
             "rings": [r.to_dict() for r in self.rings],
             "pad": list(self.pad) if self.pad is not None else None,
+            "stars_s": list(self.track["stars_s"]),
         }
 
     def status(self, t_s: float) -> dict:
@@ -213,4 +241,5 @@ class Race:
             "land": self.pad is not None and self.next_ring == len(self.rings) and self.finish_s is None,  # 🛬 now land on the pad
             "new_best": self.new_best,
             "best_s": self.best_s,
+            "stars": self.stars,
         }

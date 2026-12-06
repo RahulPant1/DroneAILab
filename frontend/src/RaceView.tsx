@@ -5,7 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import Label from './Label3D';
-import { sim, useThrottledState, type RaceTrack, type Ring } from './sim';
+import { sim, useSimUi, useThrottledState, type RaceTrack, type Ring } from './sim';
 
 const DONE = new THREE.Color('#06d6a0');
 const NEXT = new THREE.Color('#ffd166');
@@ -128,22 +128,29 @@ export function raceBounds(race: RaceTrack): { cx: number; cy: number; span: num
 /** Big, kid-readable timer over the 3D view. */
 export function RaceHud() {
   const s = useThrottledState(15);
+  const { race: track } = useSimUi();
   const r = s?.race;
   if (!r) return null;
   const best = r.best_s !== null ? `Best ${r.best_s.toFixed(1)} s` : 'No best time yet';
+  const [two, three] = track?.stars_s ?? [0, 0];
+  const aim = r.time_s <= three ? `★★★ under ${three} s` : r.time_s <= two ? `★★ under ${two} s` : '★ just finish!'; // the best still possible
   return (
     <div className={`race-hud ${r.finished ? 'finished' : ''}`}>
       <div className="race-time">⏱ {r.time_s.toFixed(1)} s</div>
       <div className="race-sub">
         {r.finished
-          ? (r.new_best ? '🏁 Finished! ⭐ New best time!' : `🏁 Finished! ${best}`)
+          ? (r.new_best ? '🏁 Finished! 🏆 New best time!' : `🏁 Finished! ${best}`)
           : r.land
             ? `🛬 Now land on the glowing pad! · ${best}`
             : r.running
             ? `Ring ${r.next_ring + 1} of ${r.total} · ${best}`
             : `Press Take off to start · ${best}`}
       </div>
-      {r.finished && <div className="race-sub small">Press ↺ Reset to race again</div>}
+      {r.finished && !!r.stars && (
+        <div className="race-stars">{[0, 1, 2].map((k) => <span key={k} className={k < (r.stars ?? 0) ? 'got' : ''}>★</span>)}</div>
+      )}
+      {!r.finished && !!two && <div className="race-sub small">Go for {aim}</div>}
+      {r.finished && <div className="race-sub small">{(r.stars ?? 0) < 3 && two ? `★★★ under ${three} s · ` : ''}Press ↺ Reset to race again</div>}
     </div>
   );
 }

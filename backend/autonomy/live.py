@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import math
+import time
 from collections import deque
 from types import SimpleNamespace
 
@@ -32,6 +33,8 @@ from backend.games.race import TRACKS, Race
 from backend.autonomy import avoid as avoidmod
 from backend.games import chase as chasemod
 from backend.games import trail as trailmod
+from backend.games import wallet as walletmod
+from backend.games import worlds as worldsmod
 
 from .agile import METHOD_NAMES as AGILE_NAMES
 from .agile import METHODS as AGILE_METHODS
@@ -67,6 +70,7 @@ TERRAIN_CRASH_M_S = 2.5  # 🏔 touching the ground faster than this away from h
 RETRY_AFTER_S = 2.0  # 🎮 Play: after a crash, back on the ground at a safe spot this soon (sim time)
 SAFE_SPOT_EVERY_S = 0.5  # where it has flown safely, remembered this often (the last 20 s)
 FX_KEEP = 24  # ✨ effect events kept for the UI (it draws each new one once, by its number)
+STARS_CHECK_S = 2.0  # 🗺 how often (wall clock) to look for new ⭐ on the world map
 PRECLAND_MAX_DIST_M = 12.0  # 🎯 precision landing needs a pad within this distance
 TRAIL_LOCKED = ("🗺 On the trail you fly it yourself: that's how you learn! Stuck? Press 🆘 Help (it costs this "
                 "chapter's third star).")
@@ -138,6 +142,9 @@ class MissionSim(RealtimeSim):
         self.fx: deque[list] = deque(maxlen=FX_KEEP)  # ✨ [number, kind, x, y, z, quiet] for sparkles / puffs
         self._fx_n = 0
         self.coins_got: set[str] = set()  # 🪙 collected in this open world (kept across resets, like a game)
+        self._stars_seen: int | None = None  # ⭐ on the world map at the last check (None = not checked yet)
+        self._stars_next_check = 0.0  # time.monotonic() of the next check
+        self.purse = {"coins": 0, "stars": 0}  # 🪙 wallet + ⭐ map total, for the Play top bar
         self.coin_score = 0
         self._coins_version = 0
         self._coins_sent = -1
@@ -589,8 +596,11 @@ class MissionSim(RealtimeSim):
                 self.coin_score += value
                 self._coins_version += 1
                 self._emit("star" if value >= 10 else "coin", (cx, cy, cz), quiet=True)
+                added = walletmod.collect(cid, value)  # 🪙 into the wallet (a landmark's ⭐ pays once, ever)
+                self.purse["coins"] += added
                 if value > 1:
-                    self.notices.append(f"⭐ A star! +{value}. Score {self.coin_score}.")
+                    self.notices.append(f"⭐ A star! +{value}. Score {self.coin_score}."
+                                        + ("" if added else " (Its 🪙 were paid the first time you found it.)"))
 
     # ---- 🚁 travel: "fly me there" (travel.py) ----
 
@@ -1006,7 +1016,30 @@ class MissionSim(RealtimeSim):
             self.notices = keep + self.notices
         elif self._retry_at_s is not None and self.state.time_s >= self._retry_at_s:
             self._retry_now()
+        if time.monotonic() >= self._stars_next_check:
+            self._check_stars()
         return n
+
+    def _check_stars(self) -> None:
+        """🗺 Every STARS_CHECK_S: new ⭐ on the world map (from any game's saved results) pay 🪙, and a world
+        that just opened is announced. Reads a few small JSON files, so not every step."""
+        self._stars_next_check = time.monotonic() + STARS_CHECK_S
+        try:
+            total = worldsmod.total_stars()
+            paid = walletmod.pay_stars(total)
+            self.purse = {"coins": walletmod.coins(), "stars": total}
+        except Exception:  # noqa: BLE001 — a bad save file must never stop the sim
+            return
+        before, self._stars_seen = self._stars_seen, total
+        if before is None or total <= before:
+            return
+        said = [f"🪙 +{paid} coins for {total - before} new ⭐ (you have {self.purse['coins']} 🪙)."] if paid else []
+        for title in worldsmod.open_worlds(total)[len(worldsmod.open_worlds(before)):]:
+            said.append(f"🔓 {title} is open! Find it on the 🗺 world map.")
+            self._emit("best", self.state.pos_m)
+        if said:
+            self.notices += said
+            self.pilot.message = " ".join(said)  # Play's big message line
 
     # ---- 🎮 Play: instant retry and ✨ effect events ----
 
@@ -1810,6 +1843,7 @@ class MissionSim(RealtimeSim):
         )  # fmt: skip
         snap["race"] = self.race.status(self.state.time_s) if self.race else None
         snap["fx"] = list(self.fx)  # ✨ the UI draws each new number once
+        snap["purse"] = self.purse  # 🪙 coins in the wallet, ⭐ on the world map
         snap["retry_in_s"] = round(max(0.0, self._retry_at_s - self.state.time_s), 1) if self._retry_at_s is not None else None
         snap["agile"] = self._agile_snapshot()
         snap["explore"] = self._explore_snapshot()

@@ -6,6 +6,8 @@
 // or the camera is dragged, and nothing is drawn while the browser tab is hidden.
 
 import { DizzyStars, FxLayer, emoteRoll } from './Fx';
+import { LookTrail, ToyHat, Underglow } from './Looks';
+import { PAINT, showroom, useLooks } from './looks';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -64,6 +66,9 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
   const rotorMats = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const a = armLength / Math.SQRT2;
   const rotorRadius = 0.45 * armLength;
+  const looks = useLooks(); // 🏪 the toy's paint (Play only)
+  const paint = toy ? PAINT[looks.paint] ?? PAINT.paint_classic : null;
+  const bodyColor = paint?.color ?? body;
 
   useFrame(() => {
     const s = pick();
@@ -73,7 +78,7 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
     const [w, x, y, z] = s.quat;
     group.current.quaternion.set(x, y, z, w); // three.js order is (x, y, z, w)
     if (toy) mood.current.rotation.x = emoteRoll();
-    bodyMat.current.color.set(s.crashed ? '#4a5568' : body);
+    bodyMat.current.color.set(s.crashed ? '#4a5568' : bodyColor);
     s.motor_pct.forEach((pct, i) => {
       const m = rotorMats.current[i];
       if (m) m.emissiveIntensity = 0.05 + (pct / 100) * 1.5; // brighter rotor = harder working motor
@@ -87,9 +92,11 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
     <group ref={group} scale={toy ? TOY_SCALE : 1}>
     <group ref={mood}>
       {toy && <ToyFace armLength={armLength} />}
+      {toy && <ToyHat L={armLength} />}
+      {toy && <Underglow L={armLength} />}
       <mesh>
         <boxGeometry args={[0.6 * armLength, 0.45 * armLength, 0.2 * armLength]} />
-        <meshStandardMaterial ref={bodyMat} color={body} />
+        <meshStandardMaterial ref={bodyMat} color={bodyColor} metalness={paint?.metal ?? 0} roughness={paint?.metal ? 0.3 : 1} />
       </mesh>
       {/* Nose cone points forward (+x body) so you can always see the heading. */}
       <mesh position={[0.42 * armLength, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
@@ -164,7 +171,7 @@ function ToyFace({ armLength: L }: { armLength: number }) {
 function ChaseCamera({ enabled }: { enabled: boolean }) {
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
   const camera = useThree((s) => s.camera);
-  const state = useRef<{ yaw: number | null; placed: boolean }>({ yaw: null, placed: false });
+  const state = useRef<{ yaw: number | null; placed: boolean; room?: number }>({ yaw: null, placed: false });
   const pos = useMemo(() => new THREE.Vector3(), []);
   const offset = useMemo(() => new THREE.Vector3(), []);
   const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
@@ -177,12 +184,19 @@ function ChaseCamera({ enabled }: { enabled: boolean }) {
     if (!s || !controls) return;
     const yaw = s.euler_rad[2];
     enuToThree(s.pos_m, pos);
+    if (state.current.room !== showroom.version) state.current.placed = false; // 🏪 the hangar opened or closed
     if (!state.current.placed) {
-      // first frame: put the camera 4.5 m behind and 1.4 m above the drone (17° down: the horizon stays in view, like a game)
-      const c = Math.cos(yaw), sn = Math.sin(yaw);
-      enuToThree([s.pos_m[0] - 4.5 * c, s.pos_m[1] - 4.5 * sn, s.pos_m[2] + 1.4], camera.position);
+      if (showroom.on) {
+        // 🏪 showroom: 3 m away at its front-left, a little above, so you see its face and hat
+        const a = yaw + 0.6;
+        enuToThree([s.pos_m[0] + 3.0 * Math.cos(a), s.pos_m[1] + 3.0 * Math.sin(a), s.pos_m[2] + 1.1], camera.position);
+      } else {
+        // first frame: put the camera 4.5 m behind and 1.4 m above the drone (17° down: the horizon stays in view, like a game)
+        const c = Math.cos(yaw), sn = Math.sin(yaw);
+        enuToThree([s.pos_m[0] - 4.5 * c, s.pos_m[1] - 4.5 * sn, s.pos_m[2] + 1.4], camera.position);
+      }
       controls.target.copy(pos);
-      state.current = { yaw, placed: true };
+      state.current = { yaw, placed: true, room: showroom.version };
     }
     offset.copy(camera.position).sub(controls.target);
     const dyaw = Math.atan2(Math.sin(yaw - (state.current.yaw ?? yaw)), Math.cos(yaw - (state.current.yaw ?? yaw)));
@@ -556,7 +570,7 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
       )}
       <group rotation={ENU_TO_THREE}>
         {!toy && <Axes />}
-        {toy && <FxLayer />}{/* ✨ sparkles, bursts, confetti (🎮 Play only) */}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
+        {toy && <FxLayer />}{toy && <LookTrail />}{/* ✨ sparkles, bursts, confetti (🎮 Play only) */}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
         <CourseLayer />
         <WindArrow />
         <GhostDrone armLength={armLength} />

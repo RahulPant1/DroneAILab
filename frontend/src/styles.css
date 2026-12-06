@@ -713,3 +713,49 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-card.start-here { border-color: #06d6a0; box-shadow: 0 0 0 1px #06d6a0 inset; }
 .play-badge { margin-left: auto; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
   background: #06d6a0; color: #0f1420; border-radius: 6px; padding: 1px 5px; }
+/* 🗺 the world map (inside the Scenes picker, which gets wider for it) */
+.play-picker { right: auto; left: 50%; transform: translateX(-50%); width: min(1000px, calc(100vw - 24px)); }
+.play-picker-head { gap: 8px; }
+.play-picker-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.wmap-worlds { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 4px; }
+.wmap-world { position: relative; flex: 1 1 0; min-width: 150px; background: #1b2333e6; border: 1px solid #3a4a66; border-radius: 12px; padding: 7px 8px; }
+.wmap-world:not(:last-child)::after { content: '⋯'; position: absolute; right: -13px; top: 42%; color: #ffd166; font-size: 18px; font-weight: 900; }
+.wmap-world.locked { opacity: 0.55; }
+.wmap-world.complete { border-color: #ffd166; box-shadow: 0 0 0 1px #ffd166 inset; }
+.wmap-world-head { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; font-size: 14px; }
+.wmap-num { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #9aa5b8; }
+.wmap-count { font-size: 12px; color: #ffd166; }
+.wmap-levels { display: flex; flex-wrap: wrap; gap: 5px; }
+.wmap-level { display: flex; flex-direction: column; align-items: center; width: 42px; padding: 3px 0 2px; border-radius: 10px;
+  background: #0f1420; border: 2px solid #3a4a66; line-height: 1.1; }
+.wmap-level:hover:not(:disabled) { border-color: #4cc9f0; background: #2a5fa8; }
+.wmap-level.gold { border-color: #ffd166; }
+.wmap-level.next { border-color: #06d6a0; animation: wmap-pulse 1.2s ease-in-out infinite; }
+@keyframes wmap-pulse { 50% { box-shadow: 0 0 0 4px #06d6a055; } }
+.wmap-level-icon { font-size: 18px; }
+.wmap-level-n { font-size: 9px; color: #9aa5b8; }
+.wmap-starrow { font-size: 10px; letter-spacing: -1px; color: #4a5568; }
+.wmap-starrow .got, .wmap-gold, .race-stars .got { color: #ffd166; }
+.wmap-lock { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; padding: 8px 0; }
+.wmap-lock > :first-child { font-size: 22px; }
+.wmap-info { margin-top: 8px; font-size: 13px; min-height: 2.6em; background: #1b2333aa; border-radius: 8px; padding: 5px 8px; }
+.wmap-foot { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; margin-top: 5px; }
+.play-purse { font-weight: 700; }
+.race-stars { font-size: 30px; letter-spacing: 2px; color: #4a5568; line-height: 1; }
+/* 🏪 the hangar (a panel on the left, so the drone stays in view while you try things on) */
+.hangar { width: 320px; padding: 10px 12px; background: #0f1420f2; }
+.hangar-head { display: flex; align-items: center; gap: 8px; font-size: 17px; }
+.hangar-coins { margin-left: auto; font-weight: 700; color: #ffd166; }
+.hangar-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.hangar-tabs .on { border: 1px solid #4cc9f0; }
+.hangar-items { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.hangar-item { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center;
+  text-align: left; padding: 5px 7px; border-radius: 10px; background: #1b2333; border: 2px solid #3a4a66; font-size: 12px; }
+.hangar-item:hover { border-color: #4cc9f0; }
+.hangar-item.picked { border-color: #ffd166; }
+.hangar-item.worn { background: #06d6a022; }
+.hangar-icon { grid-row: span 2; font-size: 22px; }
+.hangar-price { color: #ffd166; font-size: 11px; }
+.hangar-buy { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
+.hangar-msg { font-size: 13px; margin: 6px 0 0; color: #06d6a0; }
+.hangar-earn { margin: 8px 0 0; }

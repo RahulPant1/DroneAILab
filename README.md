@@ -138,6 +138,7 @@ Click **Take off** (or press T), then hold W/A/S/D or the arrow keys (move), Spa
 
 - **Courses in 3D:** pick a course (e.g. Box canyon) to put obstacles and waypoint rings in the world; fly it yourself, or pick a planner and press **▶ Fly mission**.
 - **🏁 Rings race:** 6 tracks, a timer and best times (a game, great for kids). **🏫 Flight school** is the first level: four rings, then land on the glowing pad.
+- **🗺 World map:** the games are levels in five worlds (Flight school → Ring racing → Chase → Adventure trail → Deliveries). Every level earns up to ★★★, and stars open the next world. **🏪 Hangar:** coins from the open world and from new stars buy looks for the drone (paint, hats, trails, lights); looks only, the flying stays real.
 - **Play mode feels like a game:** crash and you're back at a safe spot 2 seconds later; rings burst, coins pop "+1", the drone flips when it finishes and sees stars when it crashes, and speed lines appear when you go fast.
 - **🛩 Wingmen:** 1–4 drones fly in a V, line or column with you, each on its own autopilot; **🛡 avoid crashes** makes them dodge and break formation to get past obstacles.
 - **Wind** and **📡 sensor noise** (live): a pink ghost shows where the drone *thinks* it is.

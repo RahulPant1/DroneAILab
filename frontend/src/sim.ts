@@ -49,6 +49,7 @@ export interface SimState {
   race: RaceStatus | null; // set while a rings-race track is loaded
   fx?: FxEvent[]; // ✨ recent effect events (each drawn once, by its number)
   retry_in_s?: number | null; // 🎮 Play: back at a safe spot in this many seconds
+  purse?: { coins: number; stars: number }; // 🪙 wallet, ★ on the 🗺 world map
   terrain_agl_m?: number; // 🏔 height above the ground below (only over terrain)
   ground: string | null; // 🌍 what's under the drone in the open world ("grass", "water", ...); null elsewhere
   cruise_m_s: number; // 🐇 how fast the keys fly
@@ -279,6 +280,7 @@ export interface RaceTrack {
   start: [number, number];
   rings: Ring[];
   pad?: [number, number] | null; // 🏫 land here after the rings to finish
+  stars_s?: [number, number]; // ★★ / ★★★ at or under these times (finishing = ★)
   autopilot?: { method: string; path: [number, number, number][] }; // ✈ the last planned trajectory, drawn in 3D
 }
 
@@ -343,6 +345,7 @@ export interface RaceStatus {
   new_best: boolean;
   best_s: number | null;
   land?: boolean; // 🛬 every ring done: now land on the pad
+  stars?: number; // ★ earned by this lap (0 until a counted finish)
 }
 
 export interface MissionStatus {

@@ -20,6 +20,8 @@
 
   GET  /api/missions/scenarios -> built-in mission courses
   GET  /api/race/tracks       -> rings-race tracks + best times
+  GET  /api/play/map          -> 🗺 Play world map: worlds, levels, ⭐ per level, 🪙
+  GET  /api/play/shop         -> 🏪 hangar shop;  POST /api/play/shop/buy {item}, /api/play/shop/wear {item}
   GET  /api/builder/parts      -> 🛠 Drone Builder catalogue;  POST /api/builder/design {parts} -> report
   POST /api/builder/params     -> {parts, format: qgc|mp} -> the starting ArduPilot parameter file for that build
                                WS {"cmd": "sitl", "action": "start", "twin_parts": {...}} flies its digital twin on ArduPilot
@@ -92,6 +94,7 @@ from .voice import stt
 from .vision import depth as vision_depth
 from .vision import photogrammetry as vision_sfm
 from .games.race import TRACKS, load_best_times
+from .games import wallet, worlds
 from .logdoctor import preflight
 from .logdoctor import store as logstore
 from .logdoctor.analyze import analyze as analyze_log
@@ -385,6 +388,34 @@ def race_tracks() -> dict:
     """The rings-race tracks, with the best time on each (None = not finished yet)."""
     best = load_best_times()
     return {"tracks": {k: {"title": v["title"], "tip": v["tip"], "rings": len(v["rings"]), "best_s": best.get(k)} for k, v in TRACKS.items()}}
+
+
+@app.get("/api/play/map")
+def play_map() -> dict:
+    """🗺 The Play world map: worlds of levels with their ⭐ (from the games' saved results), and your 🪙."""
+    return worlds.board()
+
+
+@app.get("/api/play/shop")
+def play_shop() -> dict:
+    """🏪 The hangar shop: looks for the toy drone, which you own, what it wears, your 🪙."""
+    return wallet.shop()
+
+
+@app.post("/api/play/shop/buy")
+def play_shop_buy(body: dict) -> dict:
+    try:
+        return wallet.buy(str(body.get("item") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@app.post("/api/play/shop/wear")
+def play_shop_wear(body: dict) -> dict:
+    try:
+        return wallet.wear(str(body.get("item") or ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.get("/api/missions/scenarios")

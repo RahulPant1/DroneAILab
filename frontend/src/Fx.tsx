@@ -42,7 +42,7 @@ const POPUPS: Record<string, [string, string]> = { coin: ['+1', '#ffd166'], star
 // sounds for the events the game doesn't already play (coins ding in NavHud; the trail and the chase have their own)
 const SOUNDS: Record<string, string[]> = { ring: ['gate'], crash: ['crash'], splash: ['crash'], finish: ['finish'], best: ['finish', 'star'], respawn: ['reveal'] };
 
-function dotTexture(): THREE.Texture {
+export function dotTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;

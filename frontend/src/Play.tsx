@@ -19,20 +19,12 @@ import { onSoundChange, setSoundOn, soundOn, useMotorHum } from './sounds';
 import ChaseCards from './ChaseHud';
 import TrailCards from './TrailHud';
 import { speak, useVoice } from './Voice';
+import { Hangar, WorldMap } from './WorldMap';
 
 type SceneCard = { id: string; icon: string; label: string; tip: string; run: () => void };
-const SCHOOL: SceneCard = { id: 'school', icon: '🏫', label: 'Flight school', tip: 'Start here! Four rings, one new move each, then land on the pad',
-  run: () => sim.send('race', { track: 'flight_school' }) };
 const FREE_FLY: SceneCard = { id: 'free', icon: '🎈', label: 'Free fly', tip: 'Just you, the drone and a big field',
   run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } };
-// 🎬 the scene picker, in groups (one flat list of 14 didn't fit on a laptop screen)
-const GAMES: SceneCard[] = [
-  { id: 'trail', icon: '🗺', label: 'Adventure trail', tip: '8 chapters from home to Lighthouse Island', run: () => sim.send('trail', { action: 'start' }) },
-  { id: 'chase', icon: '🎯', label: 'Chase', tip: 'Keep a moving car in the camera', run: () => sim.send('chase', { action: 'start', kind: 'car' }) },
-  { id: 'race', icon: '🏁', label: 'Race rings', tip: 'Fly through 3 rings, as fast as you can', run: () => sim.send('race', { track: 'first_flight' }) },
-  { id: 'eight', icon: '♾️', label: 'Figure eight', tip: 'A harder ring race', run: () => sim.send('race', { track: 'figure_eight' }) },
-  { id: 'delivery', icon: '📦', label: 'Deliveries', tip: 'Carry parcels, mind the battery and the no-fly zones', run: () => sim.send('delivery', { action: 'start' }) },
-];
+// 🎬 the scene picker: the games are levels on the 🗺 world map (WorldMap.tsx); these places are always open
 const EXPLORE: SceneCard[] = [
   { id: 'world', icon: '🌍', label: 'Open world', tip: 'Fly anywhere: villages, a lake, landmarks, coins', run: () => sim.send('openworld', { on: true }) },
   { id: 'explore', icon: '🏠', label: 'A house', tip: 'The drone maps a house by itself, with people walking about', run: () => sim.send('explore', { world: 'rooms', local: 'dwa', localisation: 'gps', movers: true }) },
@@ -76,29 +68,28 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen().catch(() => undefined);
 }
 
-/** 🎬 Pick a scene: grouped cards in a pop-up that scrolls if the screen is short, so nothing falls off the bottom. */
-function ScenePicker({ disabled, places, friends, shape, onShow, onClose }: {
-  disabled: boolean; places: SceneCard[]; friends: number; shape: string; onShow: () => void; onClose: () => void;
+/** 🎬 Pick a scene: the 🗺 world map of games, then the places that are always open. A pop-up that scrolls if the
+ *  screen is short, so nothing falls off the bottom. */
+function ScenePicker({ disabled, places, friends, shape, onShow, onHangar, onClose }: {
+  disabled: boolean; places: SceneCard[]; friends: number; shape: string; onShow: () => void; onHangar: () => void; onClose: () => void;
 }) {
-  const card = (sc: SceneCard, badge?: string) => (
-    <button key={sc.id} className={`play-card ${badge ? 'start-here' : ''}`} disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
+  const card = (sc: SceneCard) => (
+    <button key={sc.id} className="play-card" disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
       <span className="play-card-icon">{sc.icon}</span>{sc.label}
-      {badge && <span className="play-badge">{badge}</span>}
     </button>
   );
   return (
     <div className="play-picker">
       <div className="play-picker-head">
-        <b>Where do you want to fly?</b>
+        <b>🗺 Where do you want to fly?</b>
+        <span className="spacer" />
+        <button className="play-small" onClick={() => { onHangar(); onClose(); }} title="Spend your coins on looks for the drone">🏪 Hangar</button>
         <button className="play-small" onClick={onClose} title="Close">✕</button>
       </div>
-      <div className="play-picker-grid">{card(SCHOOL, 'start here')}{card(FREE_FLY)}</div>
-      <div className="play-picker-group">🎮 Games</div>
-      <div className="play-picker-grid">{GAMES.map((sc) => card(sc))}</div>
-      <div className="play-picker-group">🧭 Explore</div>
-      <div className="play-picker-grid">{[...EXPLORE, ...places].map((sc) => card(sc))}</div>
-      <div className="play-picker-group">✨ Fun</div>
+      <WorldMap disabled={disabled} onPlay={onClose} />
+      <div className="play-picker-group">🎈 Free play: always open</div>
       <div className="play-picker-grid">
+        {[FREE_FLY, ...EXPLORE, ...places].map(card)}
         <button className="play-card" disabled={disabled} title="Up to 50 drones draw pictures in the night sky" onClick={() => { onShow(); onClose(); }}>
           <span className="play-card-icon">✨</span>Light show
         </button>
@@ -160,6 +151,7 @@ export default function Play({ armLength }: { armLength: number }) {
   const [menuOpen, setMenuOpen] = useState(false); // ⚙ sounds, camera, videos, full screen
   const [showOpen, setShowOpen] = useState(false); // ✨ the light-show builder
   const [videosOpen, setVideosOpen] = useState(false); // 🎬 your flight videos
+  const [hangarOpen, setHangarOpen] = useState(false); // 🏪 looks for the drone
   const showing = !!s?.show && !s.show.done;
   useEffect(() => {
     if (showing) setCam('free'); // the spectators' view (ShowView puts the camera at home, looking east)
@@ -186,7 +178,7 @@ export default function Play({ armLength }: { armLength: number }) {
   return (
     <main className="play">
       <div className={`canvas-wrap play-canvas ${shaking ? 'shake' : ''}`}>
-        <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
+        <Scene armLength={armLength} follow={cam === 'free' && !hangarOpen} chase={cam === 'behind' || hangarOpen} toy
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
         <SpeedLines />
@@ -196,7 +188,8 @@ export default function Play({ armLength }: { armLength: number }) {
         <TrailCards talk={v.talk} />
         <ChaseCards talk={v.talk} />
         {videosOpen && <div className="play-modal" onClick={() => setVideosOpen(false)}><div onClick={(e) => e.stopPropagation()}><Recordings onClose={() => setVideosOpen(false)} /></div></div>}
-        {showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
+        {hangarOpen ? <div className="nav-left"><Hangar onClose={() => setHangarOpen(false)} /></div>
+          : showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
         <FlowView />
         <CameraView />
 
@@ -223,6 +216,12 @@ export default function Play({ armLength }: { armLength: number }) {
             <SpeedPicker current={s?.cruise_m_s} compact disabled={v.offline} />
           </span>
           <WeatherPicker />
+          {s?.purse && (
+            <button className="play-small play-purse" onClick={() => { setHangarOpen(!hangarOpen); setShowOpen(false); }}
+              title="★ stars on the world map · 🪙 coins to spend in the 🏪 Hangar">
+              <span className="wmap-gold">★</span> {s.purse.stars} · 🪙 {s.purse.coins}
+            </button>
+          )}
           <span className="play-menu-wrap">
             <button className={`play-small ${menuOpen ? 'on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} title="Sounds, camera, your videos, full screen">⚙</button>
             {menuOpen && <PlayMenu sound={sound} setSound={setSound} cam={cam} setCam={setCam}
@@ -237,7 +236,8 @@ export default function Play({ armLength }: { armLength: number }) {
         {scenesOpen && (
           <ScenePicker disabled={v.offline} friends={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'}
             places={places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], tip: p.title, run: () => sim.send('terrain', { id: p.id }) }))}
-            onShow={() => setShowOpen(true)} onClose={() => setScenesOpen(false)} />
+            onShow={() => { setShowOpen(true); setHangarOpen(false); }} onHangar={() => { setHangarOpen(true); setShowOpen(false); }}
+            onClose={() => setScenesOpen(false)} />
         )}
 
         <div className="play-bottom">
