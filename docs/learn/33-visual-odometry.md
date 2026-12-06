@@ -45,6 +45,13 @@ The fix: tell the filter, in its measurement matrix H, how the measurement depen
   - Fly over a road from high up, or over a lake, and watch the camera picture and the ghost.
 - **🔧 Engineer:** the 👁 *camera* menu sits next to 📵 GPS outage. With good camera data, the GPS-loss failsafe doesn't kick in: like ArduPilot switching its position source.
 
+## The same thing on real ArduPilot
+ArduPilot flies on optical flow too (a sensor like the Matek 3901 or a PX4Flow, plus a downward rangefinder). In SITL: `SIM_FLOW_ENABLE` 1, `FLOW_TYPE` 10, GPS switched off, and EKF3 told to take its horizontal velocity from flow (`EK3_SRC1_VELXY` = 5, no position source). `python -m backend.sitl.flow_flight --write` flies Lab 16's hover and square on it; the results are in [docs/results/flow-compare.md](../results/flow-compare.md).
+- **Hovering:** both hold the spot to within about half a metre for a minute.
+- **Round the square:** ArduPilot's estimate ended about 1.5 m off (about 2 % of the distance), DroneLab's 0.4 m. The error only grows: nothing ever corrects it.
+- **Set the EKF origin!** With no GPS, ArduPilot doesn't know where on Earth it is, so it can't look up the **magnetic declination** (how far magnetic north is from true north: 12.8° where SITL lives, in Canberra). Without it the whole square came out **turned by 15°**. Mission Planner's right-click *"Set EKF Origin Here"* fixes it.
+- **`FLOW_FXSCALER` = +200** makes the sensor's sideways axis read 20 % too much: the "10 m" east-west legs really were **8 m**, and the north-south ones stayed 10 m. But it still came back to the start, because the same error on the way out and back cancels. A closed loop hides a scale error. ArduPilot's in-flight flow calibration finds it by comparing the flow with the gyro.
+
 ## Honest limits
 - The pictures are simulated: no blur, no lighting changes, a perfectly flat floor under each picture.
 - The rangefinder sees the roof or a tree top when you fly over one. That's real, but the flow then measures against a closer surface for a moment.

@@ -12,6 +12,7 @@ data/assistant_log*.jsonl
 data/race_best.json
 data/delivery_best.json
 data/trail_progress.json
+data/chase_best.json
 data/recordings/
 external/
 private/

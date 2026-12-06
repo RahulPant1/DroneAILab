@@ -14,11 +14,13 @@ import { RaceHud } from './RaceView';
 import Scene from './Scene';
 import { sim, useSimUi, useThrottledState } from './sim';
 import { onSoundChange, setSoundOn, soundOn, useMotorHum } from './sounds';
+import ChaseCards from './ChaseHud';
 import TrailCards from './TrailHud';
 import { speak, useVoice } from './Voice';
 
 const SCENES: { id: string; icon: string; label: string; run: () => void }[] = [
   { id: 'trail', icon: '🗺', label: 'Adventure trail', run: () => sim.send('trail', { action: 'start' }) },
+  { id: 'chase', icon: '🎯', label: 'Chase', run: () => sim.send('chase', { action: 'start', kind: 'car' }) },
   { id: 'world', icon: '🌍', label: 'Open world', run: () => sim.send('openworld', { on: true }) },
   { id: 'delivery', icon: '📦', label: 'Deliveries', run: () => sim.send('delivery', { action: 'start' }) },
   { id: 'free', icon: '🎈', label: 'Free fly', run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } },
@@ -79,7 +81,7 @@ export default function Play({ armLength }: { armLength: number }) {
   }, [showing]); // 🌍 in the open world the scene cards fold away (room for the map)
   const showScenes = (!openworld && !(s?.show && !s.show.done)) || scenesOpen;
   const flying = !!s && (s.mode === 'takeoff' || s.mode === 'hover' || s.mode === 'mission' || s.mode === 'precland' || (!!s.explore && (s.explore.phase === 'explore' || s.explore.phase === 'takeoff')) || !!s.agile);
-  const where = s?.trail && trail ? `🗺 ${trail.chapter.icon} ${trail.chapter.title}` : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
+  const where = s?.chase ? `🎯 Chase ${s.chase.icon} ${s.chase.name}` : s?.trail && trail ? `🗺 ${trail.chapter.icon} ${trail.chapter.title}` : race ? `🏁 ${race.title}` : course ? course.title : terrain ? `🏔 ${terrain.title}` : openworld ? '🌍 Open world' : '🎈 Free fly';
   const reply = v.busy || (v.reply ? v.reply.say : 'Press 🎙 and say “take off”!');
   // say "Arrived!" / "Can't get there" out loud
   const spoken = useRef('');
@@ -98,6 +100,7 @@ export default function Play({ armLength }: { armLength: number }) {
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
         <TrailCards talk={v.talk} />
+        <ChaseCards talk={v.talk} />
         {videosOpen && <div className="play-modal" onClick={() => setVideosOpen(false)}><div onClick={(e) => e.stopPropagation()}><Recordings onClose={() => setVideosOpen(false)} /></div></div>}
         {showOpen ? <div className="nav-left"><ShowPanel onClose={() => setShowOpen(false)} /></div> : <NavHud />}
         <FlowView />

@@ -253,11 +253,19 @@ Night Landing (night, 4 gates round the Lighthouse, 💡 light, 🎯 precision l
 Ideas suggested on 2026-12-01, kept here for later (NOT approved; each needs a "go"):
 - 🧠 Sense-and-avoid while travelling: take the map away; the forward camera (Depth Anything, Lab 14) must notice
   obstacles (the 60 m mast) and brake or climb. Map vs sensor.
+  APPROVED 2026-12-06 ("Build Sense-and-avoid while travelling and Optical flow on ArduPilot") and DONE 2026-12-06:
+  👁 Eyes-only fly-me-there (stereo depth camera, 1 m cube memory, brake / round / over / peek / stuck; speed limited
+  by what it can see), Lab 21 (map vs stereo vs one camera + Depth Anything vs blind), lesson 42.
 - 🛰 Optical flow on ArduPilot SITL: SIM_FLOW_ENABLE + EK3_SRC1_VELXY = 5, same no-GPS hover / square as Lab 16;
   compare with ours, try FLOW_FXSCALER.
+  APPROVED 2026-12-06 (same message) and DONE 2026-12-06: backend/sitl/flow_flight.py (no GPS, EKF3 on flow, origin
+  by SET_GPS_GLOBAL_ORIGIN; variants default / no origin / FLOW_FXSCALER +200 / noisy), docs/results/flow-compare.md,
+  opt-in SITL test in CI, lesson 33 section.
 - 🌙 Night, fog and rain: DONE 2026-12-01 (lesson 39, Lab 19).
 - 🐝 Swarm light show: DONE 2026-12-01 (lesson 37, Lab 18).
-- 🎯 Following a moving target: chase a walker or a car on the open world's roads with the camera (tracking, prediction).
+- 🎯 Following a moving target: APPROVED 2026-12-06 (picked from the list) and DONE 2026-12-06: 🎯 Chase game + 🤖 follow
+  autopilot (walker / cyclist / car on the roads; gimbal camera colour detector; Kalman tracker; position-only vs
+  speed feedforward), Lab 20, lesson 41.
 - 🎛 MPC controller: a controller that plans ahead, compared with the PID cascade at 12 m/s corners (maths only).
 - 🗺 Plan round instead of over: A* over the open world's map, energy of "fly over" vs "go round" (links lessons 31/34).
 - 🚁 Losing a motor on a hexacopter (ArduPilot SITL motor failure), and system identification from flight logs.

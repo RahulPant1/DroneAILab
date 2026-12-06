@@ -64,6 +64,8 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "travel": ("open world only: fly by itself to a landmark (place = windmill/water_tower/mast/lighthouse/castle/wheel)", False),
     "delivery": ("delivery game: do = start / accept / decline / go (fly to where the parcel is or goes)", False),
     "trail": ("adventure trail game: do = start / next (chapter) / help (fly to the next step; costs a star) / retry", False),
+    "travel_mode": ("open world fly-me-there: mode = sense (eyes only: no map, a depth camera) / map (knows the world)", False),
+    "chase": ("chase game, keep a moving target in the camera: do = start (target walker/bike/car) / follow (autopilot follows it) / you (give the controls back) / stop", False),
     "weather": ("night / dusk / day, fog, rain, the drone's light: set = day|dusk|night|fog|rain|storm|clear|light_on|light_off", False),
     "show": ("drone light show: on = start one (hearts, stars, a smiley), off = stop it", False),
     "speed": ("how fast it flies when steered: change +1 faster / -1 slower, or level cine/normal/fast/sport", False),
@@ -124,6 +126,7 @@ def context(session) -> dict:
         "openworld": bool(getattr(session, "openworld", False)),
         "delivery": getattr(session, "delivery", None) is not None,
         "trail": getattr(session, "trail", None) is not None,
+        "chase": getattr(session, "chase", None) is not None,
         "shape": session.formation.shape,
     }
 
@@ -213,6 +216,17 @@ QUICK = [
     (re.compile(r"^(?:help me|i need help|i m stuck|im stuck|sos|s o s)$"), lambda m: {"action": "trail", "do": "help"}),
     (re.compile(r"^(?:try (?:it |the chapter |that )?again|restart (?:the |this )?chapter|start (?:the |this )?chapter again)$"),
      lambda m: {"action": "trail", "do": "retry"}),
+    # 👁 fly-me-there with eyes only, or with the map
+    (re.compile(r"^(?:use |fly (?:with |by )?)?(?:eyes only|your eyes|the camera only|no map|without (?:a |the )?map)$"),
+     lambda m: {"action": "travel_mode", "mode": "sense"}),
+    (re.compile(r"^(?:use |fly (?:with |by )?)(?:the |a )?map$"), lambda m: {"action": "travel_mode", "mode": "map"}),
+    # 🎯 chase a moving target
+    (re.compile(r"^(?:start |play )?(?:a |the )?chase(?: the| a)?(?: (car|red car|bike|cyclist|bicycle|walker|person|man|woman))?(?: game)?$"),
+     lambda m: {"action": "chase", "do": "start", "target": _chase_kind(m.group(1))}),
+    (re.compile(r"^follow (?:it|him|her|them|the (?:car|red car|bike|cyclist|walker|person|target))$|^(?:auto ?follow|active ?track)$"),
+     lambda m: {"action": "chase", "do": "follow"}),
+    (re.compile(r"^(?:i ll fly|i will fly|my turn|let me fly|stop following|give me the controls)$"), lambda m: {"action": "chase", "do": "you"}),
+    (re.compile(r"^(?:end|stop|quit|finish) (?:the )?chase$"), lambda m: {"action": "chase", "do": "stop"}),
     # 🚁 open world: fly by itself to a landmark
     (re.compile(r"^(?:go|fly|take me|bring me|travel|head|lets go|let s go) (?:over )?to (?:the )?"
                 r"(windmill|water tower|tower|radio mast|mast|lighthouse|light house|castle|big wheel|ferris wheel|wheel)$"),
@@ -316,6 +330,14 @@ def system_prompt(ctx: dict) -> str:
         locals=_names(LOCAL_PLANNERS), locs=_names(LOCALISATION), max_actions=MAX_ACTIONS)
 
 
+def _chase_kind(word: str | None) -> str:
+    if word in ("bike", "cyclist", "bicycle"):
+        return "bike"
+    if word in ("walker", "person", "man", "woman"):
+        return "walker"
+    return "car"
+
+
 def json_schema() -> dict:
     """Ollama `format`: every name is an enum of what exists."""
     action = {
@@ -335,6 +357,8 @@ def json_schema() -> dict:
             "movers": {"type": "boolean"}, "request": {"type": "string"},
             "speed_m_s": {"type": "number"}, "from": {"type": "string", "enum": list(COMPASS)},
             "on": {"type": "boolean"},
+            "target": {"type": "string", "enum": ["walker", "bike", "car"]},
+            "mode": {"type": "string", "enum": ["sense", "map"]},
         },
         "required": ["action"],
     }
@@ -477,6 +501,18 @@ def check(action: dict, ctx: dict) -> dict:
         if do != "start" and not ctx.get("trail"):
             raise VoiceError("Start the adventure trail first: say 'adventure'.")
         a["do"] = do
+    elif name == "travel_mode":
+        if action.get("mode") not in ("sense", "map"):
+            raise VoiceError("Say 'eyes only' or 'use the map'.")
+        a["mode"] = action["mode"]
+    elif name == "chase":
+        do = action.get("do", "start")
+        if do not in ("start", "follow", "you", "stop"):
+            raise VoiceError("For the chase say: chase the car, follow it, I'll fly, or stop the chase.")
+        if do != "start" and not ctx.get("chase"):
+            raise VoiceError("Start a chase first: say 'chase the car'.")
+        a["do"] = do
+        a["target"] = action.get("target") if action.get("target") in ("walker", "bike", "car") else "car"
     elif name == "travel":
         from backend.autonomy.openworld import LANDMARK_BY_ID
         if action.get("place") not in LANDMARK_BY_ID:
@@ -546,6 +582,11 @@ def describe(a: dict) -> str:
     if n == "delivery":
         return {"start": "start the delivery game", "accept": "accept the job", "decline": "decline the job",
                 "go": "fly to the parcel's pad by itself"}[a["do"]]
+    if n == "travel_mode":
+        return "fly me there with eyes only (no map)" if a["mode"] == "sense" else "fly me there with the map"
+    if n == "chase":
+        return {"start": f"chase the {a['target']}", "follow": "let the autopilot follow it",
+                "you": "give you the controls back", "stop": "end the chase"}[a["do"]]
     if n == "trail":
         return {"start": "start the adventure trail", "next": "go on to the next chapter",
                 "help": "fly to the next step by itself (costs a star)", "retry": "start this chapter again"}[a["do"]]
@@ -570,6 +611,10 @@ def to_messages(a: dict, session) -> list[dict]:
                  "program": [{"kind": "heart"}, {"kind": "star"}, {"kind": "smiley"}]}]
     if n == "trail":
         return [{"cmd": "trail", "action": a["do"]}]
+    if n == "travel_mode":
+        return [{"cmd": "travel_mode", "mode": a["mode"]}]
+    if n == "chase":
+        return [{"cmd": "chase", "action": a["do"], **({"kind": a["target"]} if a["do"] == "start" else {})}]
     if n == "delivery":
         if a["do"] != "go":
             return [{"cmd": "delivery", "action": a["do"]}]
@@ -657,6 +702,10 @@ def short_word(a: dict) -> str:
         return WEATHER_SETS[a["set"]][0]
     if n == "delivery":
         return {"start": "Deliveries!", "accept": "Job accepted!", "decline": "Next job!", "go": "On my way!"}[a["do"]]
+    if n == "travel_mode":
+        return "Eyes only!" if a["mode"] == "sense" else "Map!"
+    if n == "chase":
+        return {"start": "Chase!", "follow": "Following!", "you": "Your turn!", "stop": "Chase over!"}[a["do"]]
     if n == "trail":
         return {"start": "Adventure!", "next": "Next chapter!", "help": "Help is coming!", "retry": "Again!"}[a["do"]]
     if n == "formation":

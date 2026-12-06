@@ -177,9 +177,10 @@ def _intersect_ground(origin: np.ndarray, rays: np.ndarray, terrain=None) -> np.
 
 
 def render(cam: Camera, pos_m, R_wc: np.ndarray, boxes: list[Box] = (), terrain=None, seed: int = 0,
-           rng: np.random.Generator | None = None, ground_fn=None) -> dict:
+           rng: np.random.Generator | None = None, ground_fn=None, box_colours: dict | None = None) -> dict:
     """What the camera at `pos_m` with orientation `R_wc` sees.
     `ground_fn(x, y, footprint_m)` -> (N, 3) colours paints the ground (default: grass, `ground_albedo`).
+    `box_colours` {box index: (r, g, b)} paints those boxes one colour (a car, a person's jacket).
 
     Returns {"rgb": (H, W, 3) floats 0-1, "depth_m": (H, W) depth along the optical axis (inf = sky),
     "kind": (H, W) 0 sky / 1 ground / 2+ box index + 2, "normal": (H, W, 3) surface normals}."""
@@ -220,7 +221,11 @@ def render(cam: Camera, pos_m, R_wc: np.ndarray, boxes: list[Box] = (), terrain=
         p = hit[m]
         u = np.where(a == 0, p[:, 1], p[:, 0])
         v = np.where(a == 2, p[:, 1], p[:, 2])
-        col[m] = box_albedo(int(i), b, u, v, footprint[m])
+        if box_colours and int(i) in box_colours:
+            n = fractal(u, v, (0.2, 0.6), footprint[m], seed=7)
+            col[m] = np.clip(np.asarray(box_colours[int(i)], float)[None, :] * (1.0 + 0.15 * n[:, None]), 0, 1)
+        else:
+            col[m] = box_albedo(int(i), b, u, v, footprint[m])
         nrm = np.zeros((int(m.sum()), 3))
         nrm[np.arange(len(a)), a] = -np.sign(rays[m][np.arange(len(a)), a])
         normal[m] = nrm

@@ -11,6 +11,8 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { sim, useSimUi, type Landmark, type OpenWorldInfo, type OwChunk } from './sim';
+import AvoidLayer from './Avoid';
+import ChaseLayer from './ChaseView';
 import TrailView from './TrailView';
 
 /** 🎯 The quest's current target (set by NavHud), for the beam. */
@@ -717,6 +719,8 @@ export default function OpenWorld({ info }: { info: OpenWorldInfo }) {
       <TargetBeam />
       <DeliveryLayer />
       <TrailView />
+      <ChaseLayer />
+      <AvoidLayer />
       <Beacon text="🏠 Home" position={[0, 0, 4]} />
       {info.landmarks.map((l) => {
         const Model = MODELS[l.id];

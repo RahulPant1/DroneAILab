@@ -616,3 +616,20 @@ main.play { flex: 1; min-height: 0; display: flex; }
   30% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -70%); } }
 .nav-nomap { width: 220px; height: 220px; border-radius: 50%; border: 2px dashed #3a4a66; background: #0f1420cc; display: flex; align-items: center;
   justify-content: center; text-align: center; font-size: 13px; padding: 30px; box-sizing: border-box; }
+
+/* 🎯 chase */
+.chase-panel { border: 1px solid #3a4a66; }
+.chase-cam { position: relative; margin-top: 6px; width: 240px; }
+.chase-cam canvas { display: block; width: 240px; height: 180px; image-rendering: pixelated; border-radius: 6px; border: 1px solid #3a4a66; background: #000; }
+.chase-lock { position: absolute; left: 6px; top: 6px; font-size: 12px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: #0009; letter-spacing: 0.05em; }
+.chase-lock.tracking { color: #06d6a0; }
+.chase-lock.coasting { color: #ffd166; }
+.chase-lock.lost { color: #ef476f; animation: chase-blink 0.8s infinite; }
+.chase-lock.searching { color: #c0c8d8; }
+@keyframes chase-blink { 50% { opacity: 0.3; } }
+.play-small.on { background: #06d6a0; color: #0b0f18; }
+.trail-stars.big { font-size: 34px; letter-spacing: 4px; margin: 4px 0; }
+
+/* 👁 eyes-only travel */
+.avoid-panel { border: 1px solid #5a4a2a; margin-top: 6px; }
+.avoid-cam canvas { display: block; width: 192px; height: 144px; image-rendering: pixelated; border-radius: 6px; border: 1px solid #5a4a2a; background: #000; margin: 4px 0; }

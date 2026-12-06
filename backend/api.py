@@ -761,7 +761,7 @@ def handle_message(session: MissionSim, msg) -> dict | None:
         if cmd == "terrain":
             return {"type": "course", "course": None, "race": None, "terrain": session.terrain_info(),
                     "openworld": session.openworld_info(), "delivery": None, "trail": None, "message": text}
-        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery", "trail"):
+        if cmd in ("course", "mission", "race", "plan", "agile", "explore", "openworld", "delivery", "trail", "chase"):
             out = {"type": "course", "course": session.course_info(), "race": session.race_info(),
                    "openworld": session.openworld_info(), "delivery": session.delivery_info(),
                    "trail": session.trail_info(), "message": text}

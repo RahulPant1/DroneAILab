@@ -53,8 +53,10 @@ export interface SimState {
   flow: FlowStatus | null; // 👁 camera navigation (null = off)
   loop: LoopStatus | null; // 🔁 loop closure (null = off)
   travel: TravelStatus | null; // 🚁 "fly me there" autopilot (null = not travelling)
+  travel_mode: 'map' | 'sense'; // 🗺 knows the world / 👁 eyes only (depth camera, no map)
   delivery: DeliveryStatus | null; // 📦 delivery missions (null = off)
   trail: TrailStatus | null; // 🗺 the adventure trail (null = off)
+  chase: ChaseStatus | null; // 🎯 follow a moving target (null = off)
   show: ShowStatus | null; // ✨ a drone light show (null = none)
   weather: Weather; // 🌦 night / fog / rain (what the sensors get, and what you see)
   coins: { score: number; got_n: number; version: number; got?: string[] } | null; // 🪙 open world only
@@ -504,6 +506,34 @@ export interface TrailInfo {
   };
   pop_m: number;
 }
+/** 🎯 Chase (backend/games/chase.py + autonomy/tracking.py): a target on the roads, the drone's camera, its tracker. */
+export interface ChaseStatus {
+  kind: 'walker' | 'bike' | 'car';
+  icon: string;
+  name: string;
+  phase: 'intro' | 'on' | 'done';
+  mode: 'you' | 'follow';
+  method: 'chase' | 'ff';
+  spotlight: boolean;
+  time_s: number;
+  round_s: number;
+  in_view_pct: number;
+  seen: boolean; // the camera sees it in the last picture
+  too_close_n: number;
+  standoff_m: number;
+  distance_m: number; // TRUE horizontal distance drone -> target
+  target: { kind: string; x_m: number; y_m: number; heading_rad: number; speed_m_s: number; size_m: [number, number, number] };
+  events: [number, string, string][]; // go | found | lost | close | finish
+  debrief: { kind: string; pct: number; stars: number; counts: boolean; new_best: boolean; best_pct: number | null; reason: string; facts: string[]; time_s: number } | null;
+  used_autopilot: boolean;
+  gimbal_pitch_deg: number;
+  gain: number;
+  det_box: [number, number, number, number] | null; // the detection in camera pixels: x0, y0, x1, y1
+  cam_w: number;
+  cam_h: number;
+  image: string | null; // base64 RGB bytes cam_w × cam_h × 3, ~4 times a second (null = keep the last one)
+  tracker: { state: 'searching' | 'tracking' | 'coasting' | 'lost'; x_m?: number; y_m?: number; vel_m_s?: [number, number]; sigma_m?: number; err_m?: number; pred?: [number, number][] };
+}
 export interface TrailStar { name: string; got: boolean; why: string }
 export interface TrailDebrief {
   chapter: string; title: string; icon: string; skill: string; stars: TrailStar[]; n_stars: number; new_best: boolean;
@@ -550,6 +580,21 @@ export interface TravelStatus {
   speed_m_s: number;
   detours: string[];
   seconds: number;
+  sense?: SenseStatus; // 👁 eyes-only travel (backend/autonomy/avoid.py)
+}
+
+/** 👁 Eyes-only travel: the forward depth camera, what it decided, what it remembers seeing. */
+export interface SenseStatus {
+  mode: 'sense' | 'blind';
+  state: 'cruise' | 'over' | 'peek' | 'round' | 'stuck' | 'failed';
+  msg: string;
+  reach_m: number; // how far the camera sees in this weather
+  free_m: number | null; // clear distance along where it's flying (null = nothing seen in the way)
+  heading_deg: number | null;
+  image: string | null; // base64 bytes w × h, near = bright (~4 Hz; null = keep the last)
+  points: [number, number, number][] | null; // remembered obstacle cubes (only when changed; null = keep)
+  w: number;
+  h: number;
 }
 
 /** 🔁 Loop closure (backend/vision/places.py): places remembered, loops closed. */

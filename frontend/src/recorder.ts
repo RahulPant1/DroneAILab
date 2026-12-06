@@ -36,7 +36,7 @@ let title = '';
 export const options = { sensors: true }; // 📡 paint the sensor views (flow camera, down camera, minimap) into the video
 
 /** Picture-in-picture: whatever sensor views are on screen, small, along the right edge, each with a label. */
-const SENSORS: [string, string][] = [['.flow-view canvas', 'flow camera'], ['.camera-view canvas', 'down camera'], ['.nav-map-canvas', 'map']];
+const SENSORS: [string, string][] = [['.flow-view canvas', 'flow camera'], ['.camera-view canvas', 'down camera'], ['.chase-cam canvas', 'tracking camera'], ['.avoid-cam canvas', 'depth camera'], ['.nav-map-canvas', 'map']];
 function drawSensors(g: CanvasRenderingContext2D, W: number, H: number): void {
   const size = Math.round(H * 0.22);
   let y = Math.round(H * 0.12);

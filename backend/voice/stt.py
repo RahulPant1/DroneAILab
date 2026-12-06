@@ -23,7 +23,8 @@ MAX_AUDIO_BYTES = 5_000_000  # ~5 minutes of compressed audio: far more than a c
 VOCABULARY = ("DroneLab drone commands: take off, land, hover, stop, go up, go down, go forward, go back, turn left, "
               "turn right, come home, figure eight, square loop, zig-zag, first flight, up and down, rings race, "
               "autopilot, box canyon, slalom, around the block, hidden walls, square patrol, wingmen, V formation, "
-              "explore the building, the forest, lidar, SLAM, no GPS, wind, A star, farm, survey, north field, pad.")
+              "explore the building, the forest, lidar, SLAM, no GPS, wind, A star, farm, survey, north field, pad, "
+              "chase the car, the cyclist, the walker, follow it.")
 
 
 class VoiceUnavailable(RuntimeError):

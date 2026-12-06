@@ -240,6 +240,20 @@ def village_houses(i: int, j: int) -> tuple[tuple, ...]:
     return tuple(keep)
 
 
+def road_ns_x(y: float, i: int) -> float:
+    """Centre line of north-south road i at y (road_distance's formula)."""
+    return ROAD_OFFSET_M[0] + i * ROAD_SPACING_M + ROAD_WOBBLE_M * math.sin(y / 97.0 + i * 1.7)
+
+
+def road_ew_y(x: float, j: int) -> float:
+    """Centre line of east-west road j at x."""
+    return ROAD_OFFSET_M[1] + j * ROAD_SPACING_M + ROAD_WOBBLE_M * math.sin(x / 97.0 + j * 1.7 + 0.9)
+
+
+def crossing_xy(i: int, j: int) -> tuple[float, float]:
+    return _crossing_xy(i, j)
+
+
 def _crossing_xy(i: int, j: int) -> tuple[float, float]:
     """Where north-south road i crosses east-west road j (both wobble: a few fixed-point steps)."""
     x, y = ROAD_OFFSET_M[0] + i * ROAD_SPACING_M, ROAD_OFFSET_M[1] + j * ROAD_SPACING_M

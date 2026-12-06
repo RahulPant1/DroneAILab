@@ -28,6 +28,8 @@ from backend.sim.terrain import Terrain
 from backend.games.delivery import BATTERY as DELIVERY_BATTERY
 from backend.games.delivery import Delivery
 from backend.games.race import TRACKS, Race
+from backend.autonomy import avoid as avoidmod
+from backend.games import chase as chasemod
 from backend.games import trail as trailmod
 
 from .agile import METHOD_NAMES as AGILE_NAMES
@@ -115,6 +117,10 @@ class MissionSim(RealtimeSim):
         self._flow_sent_s = -1.0
         self.travel: travelmod.Traveller | None = None  # 🚁 "fly me there" autopilot (travel.py)
         self.delivery: Delivery | None = None  # 📦 delivery missions (games/delivery.py), open world only
+        self.chase: chasemod.Chase | None = None  # 🎯 follow a moving target (games/chase.py), open world only
+        self.travel_mode = "map"  # 🚁 fly-me-there: 'map' (knows every tree) | 'sense' (eyes only: depth camera, no map)
+        self._chase_img_sent = (-1, -1.0)
+        self._chase_f = None
         self._rtl_travel = False
         self._dl_step = 0
         self.show: lightshow.Show | None = None  # ✨ a drone light show (swarm/show.py); runs beside your own drone
@@ -245,6 +251,7 @@ class MissionSim(RealtimeSim):
         self.openworld = False
         self._end_delivery()
         self._end_trail()
+        self._end_chase()
         self.plan = None
         self.explore_args = None
         if scenario_id == FARM_ID:
@@ -272,6 +279,7 @@ class MissionSim(RealtimeSim):
             self.openworld = False
             self._end_delivery()
             self._end_trail()
+            self._end_chase()
             self.explore_args = None
         self.reset()
         if not track_id:
@@ -372,6 +380,7 @@ class MissionSim(RealtimeSim):
         self.openworld = False
         self._end_delivery()
         self._end_trail()
+        self._end_chase()
         self._terrain_version += 1
         self.reset()
         if not new:
@@ -385,6 +394,7 @@ class MissionSim(RealtimeSim):
     def load_openworld(self, on: bool) -> str:
         """The endless countryside (on), or back to the empty field (off). Replaces any course, race or terrain."""
         self._end_trail()  # the trail starts the world itself, then sets itself up again
+        self._end_chase()  # so does the chase
         if on:
             self.race, self.agile_plan = None, None
             self.course_id, self.mission, self.plan, self.explore_args = None, None, None, None
@@ -527,6 +537,7 @@ class MissionSim(RealtimeSim):
                 self.pilot.message = msg
                 if self.trail is not None:
                     self.trail.on_crash("the water")
+                self._chase_crash()
                 return True
         if what is None:
             self._collect_coins(x, y, z)
@@ -537,6 +548,7 @@ class MissionSim(RealtimeSim):
         self.pilot.message = msg
         if self.trail is not None:
             self.trail.on_crash(what)
+        self._chase_crash()
         return True
 
     def _collect_coins(self, x: float, y: float, z: float) -> None:
@@ -551,8 +563,17 @@ class MissionSim(RealtimeSim):
 
     # ---- 🚁 travel: "fly me there" (travel.py) ----
 
-    def start_travel(self, x_m, y_m, label: str | None = None, trail_help: bool = False) -> str:
-        """Fly to (x, y) by itself: safe height over everything on the way, straight there, down at the end."""
+    def set_travel_mode(self, mode: str) -> str:
+        if mode not in ("map", "sense"):
+            raise ValueError("Fly-me-there is 'map' (it knows the world) or 'sense' (eyes only).")
+        self.travel_mode = mode
+        return ("🗺 Fly-me-there uses the world's map: it knows every tree and tower before it sets off." if mode == "map" else
+                "👁 Fly-me-there with eyes only: no map, a forward depth camera. It brakes for what it sees, climbs over "
+                "wide things and goes round thin ones.")
+
+    def start_travel(self, x_m, y_m, label: str | None = None, trail_help: bool = False, mode: str | None = None) -> str:
+        """Fly to (x, y) by itself: safe height over everything on the way, straight there, down at the end.
+        mode 'sense': no map, only a forward depth camera (autonomy/avoid.py)."""
         if self.trail_locks_autopilot() and not trail_help:
             raise ValueError(TRAIL_LOCKED)
         if not self.openworld:
@@ -571,6 +592,23 @@ class MissionSim(RealtimeSim):
             self.explore_phase = "stopped"
         est = self.sim.estimate
         sx, sy = float(est.pos_m[0]), float(est.pos_m[1])
+        mode = "map" if (trail_help or self.delivery is not None) else str(mode or self.travel_mode)
+        if mode not in ("map", "sense", "blind"):
+            raise ValueError("Fly-me-there is 'map' or 'sense'.")
+        if mode != "map":
+            start_alt = float(est.pos_m[2]) if not self.state.on_ground else 0.0
+            self.travel = avoidmod.SenseTraveller((sx, sy), (x, y), start_alt, self.cruise_m_s, label or f"({x:.0f}, {y:.0f})",
+                                                  mode=mode, seed=self.seed)
+            self.pilot.mode = "mission"
+            r = avoidmod.sensor_range_m(self.conditions)
+            see = (f"It can see {r:.0f} m ahead." if r >= avoidmod.RANGE_M else
+                   f"⚠ It can only see {r:.0f} m in this weather, so it flies slowly." if r > 0 else
+                   "⚠ It's too dark for the camera: switch the 💡 light on, or it won't move.")
+            msg = (f"👁 Flying to {self.travel.label} with eyes only (no map): {math.hypot(x - sx, y - sy):.0f} m at "
+                   f"{avoidmod.CRUISE_M:.0f} m up. {see} Any key or button takes over.") if mode == "sense" else (
+                   f"🙈 Flying to {self.travel.label} blind: no map, no camera, {avoidmod.CRUISE_M:.0f} m up. Watch out!")
+            self.pilot.message = msg
+            return msg
         from backend.games.delivery import HOUSE_LOW_M
         d = self.delivery
         p = travelmod.plan((sx, sy), (x, y), openworld.boxes_near, d.zones if d else (),
@@ -589,10 +627,21 @@ class MissionSim(RealtimeSim):
 
     def _travel_setpoint(self, s: State, dt_s: float) -> Setpoint:
         tr = self.travel
+        self.pilot.sp.armed = True  # flying (also when it took off by itself): crashes count, and taking over hovers
         if self.failsafe_active():
             self.travel = None
             self.notices.append("🚁 Travel stopped: no position (GPS lost).")
             return self.apply_failsafe(self.pilot.update(self.sim.estimate, dt_s, s))
+        if isinstance(tr, avoidmod.SenseTraveller):
+            tr.sense(s, self.sim.estimate, s.time_s, self.conditions)  # 👁 its own eyes, 10 times a second
+            for msg in tr.events:
+                self.notices.append(msg)
+                self.pilot.message = msg
+            tr.events.clear()
+            if tr.state == "failed":
+                self.travel = None
+                self.pilot.hover(self.sim.estimate)
+                return self.apply_failsafe(self.pilot.update(self.sim.estimate, dt_s, s))
         sp = tr.setpoint(self.sim.estimate, s.time_s, dt_s, float(self.pilot.sp.yaw_rad))
         if self._check_openworld(s):  # crashed into something (or a splash)
             self.travel = None
@@ -677,6 +726,121 @@ class MissionSim(RealtimeSim):
             out["paths"] = None  # the plan lines only when the picture changes
         else:
             self._show_paths_sent = out["scene_index"]
+        return out
+
+    # ---- 🎯 chase: follow a moving target (games/chase.py, autonomy/tracking.py) ----
+
+    def chase_command(self, action: str, kind=None, method=None, on=None) -> str:
+        """start {kind} | retry | follow | you | spotlight {on} | method {method} | stop."""
+        if action in ("start", "retry"):
+            kind = str(kind or (self.chase.kind.id if self.chase else "car"))
+            if kind not in chasemod.T.KINDS:
+                raise ValueError(f"Chase: walker, bike or car, not '{kind}'.")
+            method = str(method or (self.chase.method if self.chase else "ff"))
+            if method not in chasemod.T.METHODS:
+                raise ValueError(f"Follow method is one of {', '.join(chasemod.T.METHODS)}.")
+            self.load_openworld(True)  # also ends a trail, a delivery or an old chase
+            self.reset()  # on the ground at home; the target waits for you to take off
+            self._chase_runs = getattr(self, "_chase_runs", 0) + 1  # each round a different way round the roads
+            self.chase = chasemod.Chase(kind, seed=self.seed + 7 * self._chase_runs, method=method)
+            self._chase_f, self._chase_img_sent = None, (-1, -1.0)
+            k = self.chase.kind
+            return (f"🎯 Chase {k.name}! {k.icon} It sets off along the road east of home when you take off. Keep it in "
+                    f"the camera picture for {chasemod.ROUND_S / 60:.0f} minutes. 🔦 Spotlight keeps the nose on it while "
+                    "you fly; 🤖 Follow lets the autopilot do it (no stars).")
+        ch = self.chase
+        if ch is None:
+            raise ValueError("Start a 🎯 chase first.")
+        if action == "follow":
+            if ch.phase != "on":
+                return "Take off first: the target starts moving when you're in the air."
+            ch.set_mode("follow")
+            self.travel = None
+            return f"🤖 Following {ch.kind.name} ({ch.method}). Any flying button gives you the controls back."
+        if action == "you":
+            self._chase_take_over()
+            return "🕹 You have the controls."
+        if action == "spotlight":
+            ch.spotlight = bool(on) if on is not None else not ch.spotlight
+            return "🔦 Spotlight on: the nose follows the target." if ch.spotlight else "🔦 Spotlight off: Q/E turn the nose."
+        if action == "method":
+            if method not in chasemod.T.METHODS:
+                raise ValueError(f"Follow method is one of {', '.join(chasemod.T.METHODS)}.")
+            ch.method = str(method)
+            return f"🤖 Follow method: {method}."
+        if action in ("stop", "quit"):
+            self._end_chase()
+            return "🎯 Chase over."
+        raise ValueError("Chase: start, retry, follow, you, spotlight, method or stop.")
+
+    def _end_chase(self) -> None:
+        if getattr(self, "chase", None) is not None:
+            self.chase = None
+
+    def _chase_crash(self) -> None:
+        if getattr(self, "chase", None) is not None:
+            if self.chase.mode == "follow":
+                self.chase.mode = "you"
+            msg = self.chase.on_crash()
+            if msg:
+                self.notices.append(msg)
+
+    def _chase_take_over(self) -> None:
+        ch = self.chase
+        if ch is not None and ch.mode == "follow":
+            ch.mode = "you"
+            self.pilot.hover(self.sim.estimate)
+            self.notices.append("🕹 You have the controls.")
+
+    def _update_chase(self, s: State, dt_s: float) -> None:
+        est = self.sim.estimate
+        armed = self.pilot.sp.armed
+        for msg in self.chase.step(s, est.pos_m, float(est.euler_rad()[2]), armed, dt_s, s.time_s, self.conditions):
+            self.notices.append(msg)
+            self.pilot.message = msg
+
+    def _chase_setpoint(self, s: State, dt_s: float) -> Setpoint:
+        """🤖 Follow: stand off behind the target, nose and camera on it; lost = hold here, a little higher, and look."""
+        ch = self.chase
+        if self.failsafe_active():
+            ch.mode = "you"
+            self.notices.append("🤖 Follow stopped: no position (GPS lost).")
+            return self.apply_failsafe(self.pilot.update(self.sim.estimate, dt_s, s))
+        est = self.sim.estimate
+        if self._chase_f is None or s.time_s - self._chase_f[0] >= 0.02:  # the follow point: 50 times a second
+            self._chase_f = (s.time_s, ch.follow(s.time_s, est.pos_m))
+        f = self._chase_f[1]
+        p = self.pilot.sp
+        if f is None:  # lost: hold position, climb a little to see further
+            sp = Setpoint(armed=True, alt_m=min(p.alt_m + 2.0 * dt_s, ch.kind.follow_alt_m + 6.0), yaw_rad=p.yaw_rad,
+                          position_control=True, x_m=p.x_m, y_m=p.y_m)
+        else:
+            vff = None if f["vel_ff"] is None else (f["vel_ff"][0], f["vel_ff"][1], 0.0)
+            yaw = p.yaw_rad if f["yaw"] is None else p.yaw_rad + (((f["yaw"] - p.yaw_rad) + math.pi) % (2 * math.pi) - math.pi)
+            alt = p.alt_m + float(np.clip(f["alt"] - p.alt_m, -1.0 * dt_s, 1.5 * dt_s))  # change height gently
+            sp = Setpoint(armed=True, alt_m=alt, yaw_rad=yaw, position_control=True, x_m=f["x"], y_m=f["y"],
+                          vel_ff_m_s=vff)
+        self.pilot.sp = Setpoint(armed=True, alt_m=sp.alt_m, yaw_rad=sp.yaw_rad, position_control=True,
+                                 x_m=sp.x_m, y_m=sp.y_m)  # so taking over carries on from here
+        self.pilot.mode = "hover"
+        if self._check_openworld(s):
+            ch.mode = "you"
+            self.pilot.mode = "idle"
+            self.pilot.sp.armed = False
+            sp.armed = False
+        return sp
+
+    def _chase_snapshot(self) -> dict | None:
+        ch = self.chase
+        if ch is None:
+            return None
+        out = ch.snapshot(self.state.time_s, self.state.pos_m[:2])
+        seq, t_sent = self._chase_img_sent
+        if ch.img_seq != seq and self.state.time_s - t_sent >= chasemod.IMAGE_EVERY_S:
+            out["image"] = ch.image_b64()
+            self._chase_img_sent = (ch.img_seq, self.state.time_s)
+        else:
+            out["image"] = None
         return out
 
     # ---- 🗺 the adventure trail (games/trail.py) ----
@@ -811,6 +975,7 @@ class MissionSim(RealtimeSim):
             if not self.openworld:
                 self.load_openworld(True)
             self._end_trail()
+            self._end_chase()
             self.set_battery(True, DELIVERY_BATTERY["cells"], DELIVERY_BATTERY["capacity_mah"])
             cfg = self.config
             wh = DELIVERY_BATTERY["cells"] * 3.7 * DELIVERY_BATTERY["capacity_mah"] / 1000.0
@@ -948,6 +1113,7 @@ class MissionSim(RealtimeSim):
         self.race = None
         self.openworld = False
         self._end_delivery()
+        self._end_chase()
         self.plan = None
         self.course_id = f"explore_{world}"
         self.mission = Mission([w.start], list(w.walls), EXPLORE_ALT_M, 1.5)
@@ -1358,6 +1524,8 @@ class MissionSim(RealtimeSim):
             self._update_race(s)
         if self.trail is not None:
             self._update_trail(s, dt_s)
+        if self.chase is not None and self._dl_step % 10 == 0:  # 50 Hz
+            self._update_chase(s, dt_s * 10)
         self._no_fly_check(s)
         if self.camera_on and s.time_s >= self._camera_next_s:
             self._camera_next_s = s.time_s + CAMERA_SEND_EVERY_S
@@ -1371,6 +1539,12 @@ class MissionSim(RealtimeSim):
             if not s.on_ground and s.pos_m[2] > 0.5 * float(self.agile_plan.points[0][2]):
                 self.pilot.mode = "hover"
             return sp
+        if self.chase is not None and self.chase.phase == "on":
+            if self.chase.mode == "follow":
+                return self._chase_setpoint(s, dt_s)
+            yaw = self.chase.spotlight_yaw(s.time_s, self.sim.estimate.pos_m)
+            if yaw is not None and self.pilot.sp.armed and self.pilot.mode == "hover":  # 🔦 nose on the target
+                self.pilot.sp.yaw_rad += ((yaw - self.pilot.sp.yaw_rad) + math.pi) % (2 * math.pi) - math.pi
         if self.travel is not None:
             return self._travel_setpoint(s, dt_s)
         if self.agile_phase is not None:
@@ -1483,14 +1657,22 @@ class MissionSim(RealtimeSim):
         if cmd == "show":
             return self.start_show(str(args.get("action", "start")), args.get("n", 20), str(args.get("method", "hungarian")),
                                    args.get("program"))
+        if cmd == "chase":
+            return self.chase_command(str(args.get("action", "start")), args.get("kind"), args.get("method"), args.get("on"))
+        if self.chase is not None and self.chase.mode == "follow" and (
+                cmd in ("hover", "land", "target", "takeoff", "goto_point", "travel")
+                or (cmd == "sticks" and any(float(args.get(k, 0)) for k in ("forward", "left", "up", "yaw")))):
+            self._chase_take_over()
         if cmd == "delivery":
             return self.start_delivery(str(args.get("action", "start")))
         if cmd == "trail":
             return self.trail_command(str(args.get("action", "start")), args.get("chapter"))
         if cmd == "goto_point" and self.trail_locks_autopilot():
             return TRAIL_LOCKED
+        if cmd == "travel_mode":
+            return self.set_travel_mode(str(args.get("mode", "map")))
         if cmd == "travel":
-            return self.start_travel(args.get("x_m"), args.get("y_m"), args.get("label"))
+            return self.start_travel(args.get("x_m"), args.get("y_m"), args.get("label"), mode=args.get("mode"))
         if cmd == "goto_point" and self.openworld:
             # in the open world, a spot further than the lidar map reaches = travel there over the top
             x, y = float(args.get("x_m", 0.0)), float(args.get("y_m", 0.0))
@@ -1542,6 +1724,8 @@ class MissionSim(RealtimeSim):
         snap["weather"] = self.conditions.to_dict()
         snap["delivery"] = self.delivery.snapshot(100.0 * b.soc if b else None) if self.delivery else None
         snap["trail"] = self.trail.snapshot() if self.trail is not None else None
+        snap["chase"] = self._chase_snapshot()
+        snap["travel_mode"] = self.travel_mode
         snap["travel"] = self.travel.snapshot(*(float(v) for v in self.state.pos_m[:2]), self.state.time_s) if self.travel else None
         if self.openworld:
             snap["coins"] = {"score": self.coin_score, "got_n": len(self.coins_got), "version": self._coins_version}
