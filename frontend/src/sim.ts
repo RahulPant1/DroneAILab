@@ -47,6 +47,8 @@ export interface SimState {
   message: string;
   mission: MissionStatus | null; // set while the mission autopilot is flying
   race: RaceStatus | null; // set while a rings-race track is loaded
+  fx?: FxEvent[]; // ✨ recent effect events (each drawn once, by its number)
+  retry_in_s?: number | null; // 🎮 Play: back at a safe spot in this many seconds
   terrain_agl_m?: number; // 🏔 height above the ground below (only over terrain)
   ground: string | null; // 🌍 what's under the drone in the open world ("grass", "water", ...); null elsewhere
   cruise_m_s: number; // 🐇 how fast the keys fly
@@ -276,6 +278,7 @@ export interface RaceTrack {
   tip: string;
   start: [number, number];
   rings: Ring[];
+  pad?: [number, number] | null; // 🏫 land here after the rings to finish
   autopilot?: { method: string; path: [number, number, number][] }; // ✈ the last planned trajectory, drawn in 3D
 }
 
@@ -326,6 +329,10 @@ export interface AgileStatus {
   rings_passed: number;
 }
 
+/** ✨ [number, kind, x, y, z, quiet]: kind coin | star | ring | crash | splash | finish | best | respawn;
+ *  quiet = the game already plays its own sound for it. */
+export type FxEvent = [number, string, number, number, number, boolean];
+
 /** Live race numbers, in every state frame. */
 export interface RaceStatus {
   next_ring: number; // index of the ring to fly through next (= total when finished)
@@ -335,6 +342,7 @@ export interface RaceStatus {
   finished: boolean;
   new_best: boolean;
   best_s: number | null;
+  land?: boolean; // 🛬 every ring done: now land on the pad
 }
 
 export interface MissionStatus {

@@ -55,6 +55,34 @@ function StartPad({ start }: { start: [number, number] }) {
   );
 }
 
+/** 🛬 The landing pad (🏫 Flight school): a big H in a ring, pulsing once every hoop is done. */
+function LandingPad({ pad }: { pad: [number, number] }) {
+  const glow = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(() => {
+    const land = !!sim.latest?.race?.land;
+    if (glow.current) glow.current.opacity = land ? 0.35 + 0.3 * Math.sin((sim.latest?.t_s ?? 0) * 5) : 0.15;
+  });
+  return (
+    <group position={[pad[0], pad[1], 0.02]}>
+      <mesh>
+        <circleGeometry args={[1.2, 48]} />
+        <meshBasicMaterial ref={glow} color="#06d6a0" transparent opacity={0.15} />
+      </mesh>
+      <mesh position={[0, 0, 0.005]}>
+        <ringGeometry args={[1.05, 1.2, 48]} />
+        <meshBasicMaterial color="#06d6a0" />
+      </mesh>
+      {/* the H: two bars and a cross bar */}
+      {[[-0.35, 0, 0.14, 0.9], [0.35, 0, 0.14, 0.9], [0, 0, 0.56, 0.14]].map(([x, y, w, h], i) => (
+        <mesh key={i} position={[x, y, 0.01]}>
+          <planeGeometry args={[w, h]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 /** ✈ The autopilot's planned trajectory: a thin glowing line through the rings. */
 function PlannedPath({ path }: { path: [number, number, number][] }) {
   const line = useMemo(() => {
@@ -79,6 +107,7 @@ export default function RaceView({ race }: { race: RaceTrack }) {
   return (
     <group>
       <StartPad start={race.start} />
+      {race.pad && <LandingPad pad={race.pad} />}
       <Poles rings={race.rings} />
       {race.autopilot && <PlannedPath path={race.autopilot.path} />}
       {race.rings.map((r, i) => (
@@ -90,8 +119,8 @@ export default function RaceView({ race }: { race: RaceTrack }) {
 
 /** Centre and size of the track on the ground (for framing the camera). */
 export function raceBounds(race: RaceTrack): { cx: number; cy: number; span: number } {
-  const xs = race.rings.map((r) => r.x_m).concat(race.start[0]);
-  const ys = race.rings.map((r) => r.y_m).concat(race.start[1]);
+  const xs = race.rings.map((r) => r.x_m).concat(race.start[0], race.pad ? [race.pad[0]] : []);
+  const ys = race.rings.map((r) => r.y_m).concat(race.start[1], race.pad ? [race.pad[1]] : []);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, span: Math.max(x1 - x0, y1 - y0, 4) };
 }
@@ -108,7 +137,9 @@ export function RaceHud() {
       <div className="race-sub">
         {r.finished
           ? (r.new_best ? '🏁 Finished! ⭐ New best time!' : `🏁 Finished! ${best}`)
-          : r.running
+          : r.land
+            ? `🛬 Now land on the glowing pad! · ${best}`
+            : r.running
             ? `Ring ${r.next_ring + 1} of ${r.total} · ${best}`
             : `Press Take off to start · ${best}`}
       </div>

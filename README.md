@@ -137,7 +137,8 @@ Click **Take off** (or press T), then hold W/A/S/D or the arrow keys (move), Spa
 **🧭 Where to start learning:** 🔧 Engineer → **🧭 Learn** puts the 52 lessons and 30 Lab experiments in six stages (how a drone flies → control → knowing where you are → autonomy → the real ArduPilot autopilot → beyond quadcopters), with a ✔ for each lesson you've mastered. Same list on GitHub: [docs/learn/README.md](docs/learn/README.md).
 
 - **Courses in 3D:** pick a course (e.g. Box canyon) to put obstacles and waypoint rings in the world; fly it yourself, or pick a planner and press **▶ Fly mission**.
-- **🏁 Rings race:** 4 tracks, a timer and best times (a game, great for kids).
+- **🏁 Rings race:** 6 tracks, a timer and best times (a game, great for kids). **🏫 Flight school** is the first level: four rings, then land on the glowing pad.
+- **Play mode feels like a game:** crash and you're back at a safe spot 2 seconds later; rings burst, coins pop "+1", the drone flips when it finishes and sees stars when it crashes, and speed lines appear when you go fast.
 - **🛩 Wingmen:** 1–4 drones fly in a V, line or column with you, each on its own autopilot; **🛡 avoid crashes** makes them dodge and break formation to get past obstacles.
 - **Wind** and **📡 sensor noise** (live): a pink ghost shows where the drone *thinks* it is.
 - **📡 Lidar** (live) and the **Lidar planner**: 72 laser beams map obstacles the drone doesn't know about; try the *Hidden walls* course.

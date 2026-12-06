@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import CameraView from './CameraView';
 import { useKeyboardSticks, useTerrains } from './Controls';
 import FlowView from './FlowView';
+import { SpeedLines, onShake } from './Fx';
 import { useGamepad } from './gamepad';
 import NavHud from './NavHud';
 import Recordings from './Recordings';
@@ -20,6 +21,8 @@ import TrailCards from './TrailHud';
 import { speak, useVoice } from './Voice';
 
 type SceneCard = { id: string; icon: string; label: string; tip: string; run: () => void };
+const SCHOOL: SceneCard = { id: 'school', icon: '🏫', label: 'Flight school', tip: 'Start here! Four rings, one new move each, then land on the pad',
+  run: () => sim.send('race', { track: 'flight_school' }) };
 const FREE_FLY: SceneCard = { id: 'free', icon: '🎈', label: 'Free fly', tip: 'Just you, the drone and a big field',
   run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } };
 // 🎬 the scene picker, in groups (one flat list of 14 didn't fit on a laptop screen)
@@ -45,6 +48,7 @@ const CHEATS: [string, string][] = [
 
 // 🎮 controller buttons, as printed on an Xbox pad (PlayStation: A = ✕, B = ○, X = □, Y = △)
 const PAD_HELP: [string, string][] = [['A', 'take off'], ['B', 'land'], ['X', 'stop'], ['Y', 'come home'], ['LB', 'slower'], ['RB', 'faster']];
+let playSpeedSet = false; // 🚶 Play has set its starting speed (once per page load)
 
 /** 🦆 Friends (wingmen) that fly with you: − sends one home, + brings one more (0 to 4). */
 function FriendsCard({ disabled, count, shape }: { disabled: boolean; count: number; shape: string }) {
@@ -76,9 +80,10 @@ function toggleFullscreen() {
 function ScenePicker({ disabled, places, friends, shape, onShow, onClose }: {
   disabled: boolean; places: SceneCard[]; friends: number; shape: string; onShow: () => void; onClose: () => void;
 }) {
-  const card = (sc: SceneCard) => (
-    <button key={sc.id} className="play-card" disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
+  const card = (sc: SceneCard, badge?: string) => (
+    <button key={sc.id} className={`play-card ${badge ? 'start-here' : ''}`} disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
       <span className="play-card-icon">{sc.icon}</span>{sc.label}
+      {badge && <span className="play-badge">{badge}</span>}
     </button>
   );
   return (
@@ -87,11 +92,11 @@ function ScenePicker({ disabled, places, friends, shape, onShow, onClose }: {
         <b>Where do you want to fly?</b>
         <button className="play-small" onClick={onClose} title="Close">✕</button>
       </div>
-      <div className="play-picker-grid">{card(FREE_FLY)}</div>
+      <div className="play-picker-grid">{card(SCHOOL, 'start here')}{card(FREE_FLY)}</div>
       <div className="play-picker-group">🎮 Games</div>
-      <div className="play-picker-grid">{GAMES.map(card)}</div>
+      <div className="play-picker-grid">{GAMES.map((sc) => card(sc))}</div>
       <div className="play-picker-group">🧭 Explore</div>
-      <div className="play-picker-grid">{[...EXPLORE, ...places].map(card)}</div>
+      <div className="play-picker-grid">{[...EXPLORE, ...places].map((sc) => card(sc))}</div>
       <div className="play-picker-group">✨ Fun</div>
       <div className="play-picker-grid">
         <button className="play-card" disabled={disabled} title="Up to 50 drones draw pictures in the night sky" onClick={() => { onShow(); onClose(); }}>
@@ -129,7 +134,22 @@ function PlayMenu({ sound, setSound, cam, setCam, onVideos, onClose }: {
 export default function Play({ armLength }: { armLength: number }) {
   useKeyboardSticks(2);
   const s = useThrottledState(5);
-  const { course, race, terrain, openworld, trail } = useSimUi();
+  const { course, race, terrain, openworld, trail, status } = useSimUi();
+  // 🎮 in Play a crash puts you back at a safe spot after 2 s (Engineer keeps the crash, to look at it)
+  useEffect(() => {
+    if (status !== 'open') return;
+    sim.send('auto_retry', { on: true });
+    return () => sim.send('auto_retry', { on: false });
+  }, [status]);
+  // 🚶 Play starts at Normal speed (4 m/s): Cine (1.5 m/s) felt too slow for a game. Once per page load,
+  // so a speed you pick yourself stays (the server keeps it across resets and Play <-> Engineer).
+  useEffect(() => {
+    if (status !== 'open' || playSpeedSet) return;
+    playSpeedSet = true;
+    sim.send('cruise', { speed_m_s: 4 });
+  }, [status]);
+  const [shaking, setShaking] = useState(false); // 💥 a short screen shake on a crash
+  useEffect(() => onShake(() => { setShaking(true); window.setTimeout(() => setShaking(false), 450); }), []);
   const [sound, setSound] = useSound();
   useMotorHum(sound);
   const places = useTerrains().filter((p) => p.downloaded);
@@ -165,10 +185,14 @@ export default function Play({ armLength }: { armLength: number }) {
 
   return (
     <main className="play">
-      <div className="canvas-wrap play-canvas">
+      <div className={`canvas-wrap play-canvas ${shaking ? 'shake' : ''}`}>
         <Scene armLength={armLength} follow={cam === 'free'} chase={cam === 'behind'} toy
           onGroundClick={(x, y) => { sim.goto(x, y); if (v.talk) speak('On my way!'); }} />
         <RaceHud />
+        <SpeedLines />
+        {s?.retry_in_s != null && (
+          <div className="play-retry">💫 Oops! Back at a safe spot in {Math.max(0.1, s.retry_in_s).toFixed(1)} s</div>
+        )}
         <TrailCards talk={v.talk} />
         <ChaseCards talk={v.talk} />
         {videosOpen && <div className="play-modal" onClick={() => setVideosOpen(false)}><div onClick={(e) => e.stopPropagation()}><Recordings onClose={() => setVideosOpen(false)} /></div></div>}

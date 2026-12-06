@@ -65,6 +65,19 @@ def fly_track(rt: MissionSim, max_s: float = 120.0) -> list[str]:
             rt.notices.clear()
             if np.linalg.norm(rt.state.pos_m - goal) < 0.3:
                 break
+    if rt.race.pad is not None:  # 🏫 then land on the pad
+        px, py = rt.race.pad
+        rt.command("target", x_m=px, y_m=py, alt_m=2.0)
+        for _ in range(int(max_s / 0.05)):
+            rt.advance(0.05)
+            if np.hypot(rt.state.pos_m[0] - px, rt.state.pos_m[1] - py) < 0.2:
+                break
+        rt.command("land")
+        for _ in range(int(20 / 0.05)):
+            rt.advance(0.05)
+            if rt.race.finish_s is not None:
+                break
+    notes += rt.notices
     return notes
 
 
@@ -78,7 +91,7 @@ def test_every_track_can_be_finished_in_the_live_sim(track):
     assert status["finished"], notes
     assert status["next_ring"] == status["total"] == len(TRACKS[track]["rings"])
     assert 3.0 < status["time_s"] < 60.0
-    assert any(n.startswith("🏁 Finished") for n in notes)
+    assert any("🏁 Finished" in n for n in notes)
 
 
 def test_reset_restarts_the_race_and_a_course_replaces_it():

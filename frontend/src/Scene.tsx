@@ -5,6 +5,7 @@
 // Rendering is on demand: a frame is drawn only when a new sim state arrives (~30 Hz)
 // or the camera is dragged, and nothing is drawn while the browser tab is hidden.
 
+import { DizzyStars, FxLayer, emoteRoll } from './Fx';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
@@ -58,6 +59,7 @@ const WINGMAN_COLORS = ['#ffd166', '#06d6a0', '#c77dff', '#f4a261'];
 function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armLength: number; pick: () => Pose | null | undefined; body?: string; label?: string; toy?: boolean }) {
   const outer = useRef<THREE.Group>(null!); // follows the position only (so the label stays upright)
   const group = useRef<THREE.Group>(null!); // also turns with the drone
+  const mood = useRef<THREE.Group>(null!); // 🎮 toy only: the happy flip (an extra roll, looks only)
   const bodyMat = useRef<THREE.MeshStandardMaterial>(null!);
   const rotorMats = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
   const a = armLength / Math.SQRT2;
@@ -70,6 +72,7 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
     outer.current.position.set(s.pos_m[0], s.pos_m[1], s.pos_m[2]);
     const [w, x, y, z] = s.quat;
     group.current.quaternion.set(x, y, z, w); // three.js order is (x, y, z, w)
+    if (toy) mood.current.rotation.x = emoteRoll();
     bodyMat.current.color.set(s.crashed ? '#4a5568' : body);
     s.motor_pct.forEach((pct, i) => {
       const m = rotorMats.current[i];
@@ -80,7 +83,9 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
   return (
     <group ref={outer}>
     {label && <Label text={label} color={body} position={[0, 0, 0.35]} size={1.2} />}
+    {toy && <DizzyStars height={0.55} />}
     <group ref={group} scale={toy ? TOY_SCALE : 1}>
+    <group ref={mood}>
       {toy && <ToyFace armLength={armLength} />}
       <mesh>
         <boxGeometry args={[0.6 * armLength, 0.45 * armLength, 0.2 * armLength]} />
@@ -111,6 +116,7 @@ function Drone({ armLength, pick, body = '#d8dee9', label, toy = false }: { armL
           </mesh>
         </group>
       ))}
+    </group>
     </group>
     </group>
   );
@@ -549,7 +555,8 @@ export default function Scene({ armLength, follow, chase = false, toy = false, o
         />
       )}
       <group rotation={ENU_TO_THREE}>
-        {!toy && <Axes />}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
+        {!toy && <Axes />}
+        {toy && <FxLayer />}{/* ✨ sparkles, bursts, confetti (🎮 Play only) */}{/* x/y/z arrows are for 🔧 Engineer; 🎮 Play has the compass and the nav lights */}
         <CourseLayer />
         <WindArrow />
         <GhostDrone armLength={armLength} />

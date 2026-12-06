@@ -697,3 +697,19 @@ main.play { flex: 1; min-height: 0; display: flex; }
 .play-pad kbd.pad-X { color: #4cc9f0; } .play-pad kbd.pad-Y { color: #ffd166; }
 /* keep the help lines clear of the ⏺ Rec / 🌳 Realistic corner on 1366-wide screens */
 .play .play-bottom { bottom: 42px; }
+
+/* ✨ game juice (Fx.tsx) */
+.play-canvas.shake { animation: play-shake 0.45s linear; }
+@keyframes play-shake {
+  0%, 100% { transform: translate(0, 0); } 15% { transform: translate(-7px, 4px); } 30% { transform: translate(6px, -5px); }
+  45% { transform: translate(-5px, -3px); } 60% { transform: translate(4px, 5px); } 75% { transform: translate(-2px, 2px); }
+}
+.speed-lines { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.55) 0deg 0.6deg, transparent 0.6deg 7deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 42%, black 78%);
+  mask-image: radial-gradient(ellipse at center, transparent 42%, black 78%); }
+.play-retry { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); font-size: 26px; font-weight: 800;
+  background: #0f1420dd; color: #ffd166; padding: 12px 24px; border-radius: 16px; pointer-events: none; white-space: nowrap; }
+.play-card.start-here { border-color: #06d6a0; box-shadow: 0 0 0 1px #06d6a0 inset; }
+.play-badge { margin-left: auto; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+  background: #06d6a0; color: #0f1420; border-radius: 6px; padding: 1px 5px; }

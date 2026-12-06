@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import math
+from collections import deque
 from types import SimpleNamespace
 
 import numpy as np
@@ -63,6 +64,9 @@ EXPLORE_MAP_EVERY_S = 0.5  # 🗺 the explorer's map goes to the UI twice a seco
 CAMERA_SEND_EVERY_S = 0.2  # down-camera pictures go to the UI 5 times a second (sim time)
 FLOW_BLIND_BELOW_M = 1.0  # 👁 below this the flow camera can't track yet: no GPS-loss failsafe while taking off with it on
 TERRAIN_CRASH_M_S = 2.5  # 🏔 touching the ground faster than this away from home = a crash (a landing is ~0.5)
+RETRY_AFTER_S = 2.0  # 🎮 Play: after a crash, back on the ground at a safe spot this soon (sim time)
+SAFE_SPOT_EVERY_S = 0.5  # where it has flown safely, remembered this often (the last 20 s)
+FX_KEEP = 24  # ✨ effect events kept for the UI (it draws each new one once, by its number)
 PRECLAND_MAX_DIST_M = 12.0  # 🎯 precision landing needs a pad within this distance
 TRAIL_LOCKED = ("🗺 On the trail you fly it yourself: that's how you learn! Stuck? Press 🆘 Help (it costs this "
                 "chapter's third star).")
@@ -126,6 +130,13 @@ class MissionSim(RealtimeSim):
         self.show: lightshow.Show | None = None  # ✨ a drone light show (swarm/show.py); runs beside your own drone
         self._show_step = 0
         self._show_paths_sent = -1
+        self.auto_retry = False  # 🎮 Play turns this on: a crash puts you back at a safe spot after RETRY_AFTER_S
+        self._retry_at_s: float | None = None
+        self._retry_pose: tuple[float, float, float] | None = None  # x, y, yaw for start_state during a retry
+        self._safe_spots: deque[tuple[float, float, float, float]] = deque(maxlen=40)  # (t, x, y, yaw) flown safely
+        self._safe_next_s = 0.0
+        self.fx: deque[list] = deque(maxlen=FX_KEEP)  # ✨ [number, kind, x, y, z, quiet] for sparkles / puffs
+        self._fx_n = 0
         self.coins_got: set[str] = set()  # 🪙 collected in this open world (kept across resets, like a game)
         self.coin_score = 0
         self._coins_version = 0
@@ -146,6 +157,13 @@ class MissionSim(RealtimeSim):
             s = State.at(0.0, yaw_rad=yaw)
             s.pos_m[:2] = (x, y)
             return s
+        if self._retry_pose is not None:  # 🎮 back at a safe spot after a crash
+            x, y, yaw = self._retry_pose
+            s = State.at(0.0, yaw_rad=yaw)
+            s.pos_m[:2] = (x, y)
+            if self.terrain:
+                s.pos_m[2] = self.terrain.height(x, y)
+            return s
         if self.race:
             s = State.at(0.0)
             s.pos_m[:2] = self.race.track["start"]
@@ -163,6 +181,7 @@ class MissionSim(RealtimeSim):
         if self.race:
             self.race.restart()  # Reset = try the race again
         self._race_prev_pos = None
+        self._race_done_fx = False
         self.prec_lander = None
         self.travel = None
         self.agile, self.agile_phase = None, None
@@ -170,7 +189,10 @@ class MissionSim(RealtimeSim):
         self._camera_img, self._camera_next_s, self._camera_sent_s = None, 0.0, -1.0
         self._photos_sent = -1
         self._in_no_fly = None
-        super().reset(config, seed)
+        super().reset(config, seed)  # start_state() may use a pending retry's safe spot
+        self._retry_at_s, self._retry_pose = None, None
+        self._safe_spots.clear()
+        self._safe_next_s = 0.0
         self.lidar_view = Perception(self.seed) if self.lidar_on else None  # Reset = an empty map
         self.sim.physics.ground_height_fn = self.terrain.height if self.terrain else None
         self._rtl_travel = False
@@ -362,9 +384,15 @@ class MissionSim(RealtimeSim):
         if self._race_prev_pos is not None:
             auto = self.agile_phase == "fly"
             armed = auto or (self.pilot.sp.armed and self.agile_phase is None)  # the clock waits while it climbs to the start
+            before = self.race.next_ring
             for msg in self.race.update(self._race_prev_pos, pos, s.time_s, armed, autopilot=auto):
                 self.notices.append(msg)
                 self.pilot.message = msg
+            if self.race.next_ring > before:  # ✨ a burst in the ring it just went through
+                self._emit("ring", self.race.rings[before].centre)
+            if self.race.finish_s is not None and not self._race_done_fx:
+                self._race_done_fx = True
+                self._emit("best" if self.race.new_best else "finish", pos)
         self._race_prev_pos = pos
 
     # ---- 🏔 terrain (sim/terrain.py) ----
@@ -538,6 +566,7 @@ class MissionSim(RealtimeSim):
                 if self.trail is not None:
                     self.trail.on_crash("the water")
                 self._chase_crash()
+                self._crashed(s, "splash")
                 return True
         if what is None:
             self._collect_coins(x, y, z)
@@ -549,6 +578,7 @@ class MissionSim(RealtimeSim):
         if self.trail is not None:
             self.trail.on_crash(what)
         self._chase_crash()
+        self._crashed(s, "crash")
         return True
 
     def _collect_coins(self, x: float, y: float, z: float) -> None:
@@ -558,6 +588,7 @@ class MissionSim(RealtimeSim):
                 self.coins_got.add(cid)
                 self.coin_score += value
                 self._coins_version += 1
+                self._emit("star" if value >= 10 else "coin", (cx, cy, cz), quiet=True)
                 if value > 1:
                     self.notices.append(f"⭐ A star! +{value}. Score {self.coin_score}.")
 
@@ -954,9 +985,17 @@ class MissionSim(RealtimeSim):
         armed = self.pilot.sp.armed or self.travel is not None or self.prec_lander is not None
         est = self.sim.estimate.pos_m if self.sim.estimator is not None else None
         b = self.sim.battery
-        for msg in self.trail.update(s, dt_s, armed, est, b.soc if b is not None else None, self.conditions.led):
+        tr = self.trail
+        before, phase = tr.step_i, tr.phase
+        for msg in tr.update(s, dt_s, armed, est, b.soc if b is not None else None, self.conditions.led):
             self.notices.append(msg)
             self.pilot.message = msg
+        if tr.step_i > before and before < len(tr.chapter.steps):  # ✨ quiet: the trail plays its own sounds
+            done = tr.chapter.steps[before]
+            if done.kind in ("gate", "balloon") and done.x_m is not None:
+                self._emit("ring", done.xyz, quiet=True)
+        if tr.phase in ("debrief", "done") and phase not in ("debrief", "done"):
+            self._emit("finish", s.pos_m, quiet=True)
 
     def advance(self, wall_dt_s: float) -> int:
         n = super().advance(wall_dt_s)
@@ -965,7 +1004,56 @@ class MissionSim(RealtimeSim):
             self.travel = None
             self.reset()  # back on the ground at the last checkpoint (start_state)
             self.notices = keep + self.notices
+        elif self._retry_at_s is not None and self.state.time_s >= self._retry_at_s:
+            self._retry_now()
         return n
+
+    # ---- 🎮 Play: instant retry and ✨ effect events ----
+
+    def _emit(self, kind: str, pos, quiet: bool = False) -> None:
+        """An effect for the 3D view at a place: coin | star | ring | crash | splash | finish | best | respawn.
+        quiet = the game already plays its own sound for it."""
+        self._fx_n += 1
+        x, y, z = (float(v) for v in pos)
+        self.fx.append([self._fx_n, kind, round(x, 2), round(y, 2), round(z, 2), quiet])
+
+    def _remember_safe_spot(self, s: State) -> None:
+        """Every SAFE_SPOT_EVERY_S while flying (not crashed): where it was, for a retry after a crash."""
+        if s.time_s < self._safe_next_s or s.pos_m[2] < 0.5:
+            return
+        self._safe_next_s = s.time_s + SAFE_SPOT_EVERY_S
+        self._safe_spots.append((s.time_s, float(s.pos_m[0]), float(s.pos_m[1]), float(s.euler_rad()[2])))
+
+    def _crashed(self, s: State, kind: str) -> None:
+        """A crash: a puff (or a splash) for the 3D view, and with auto_retry a quick restart at a safe spot.
+        The trail has its own checkpoints and respawn, and a mission's crash is the autopilot's result to look at."""
+        self._emit(kind, s.pos_m, quiet=self.trail is not None)
+        if self.auto_retry and self.trail is None and self.follower is None:
+            self._retry_at_s = s.time_s + RETRY_AFTER_S
+            self._retry_pose = self._safe_pose(s)
+
+    def _safe_pose(self, s: State) -> tuple[float, float, float] | None:
+        """A clear spot on the ground where it flew a few seconds before the crash (None = the usual start)."""
+        for t, x, y, yaw in reversed(self._safe_spots):
+            if s.time_s - t < 2.0 or math.hypot(x - s.pos_m[0], y - s.pos_m[1]) < 3.0:
+                continue  # too close to the crash, in time or in space
+            if self.openworld:
+                x, y = trailmod.clear_spot(x, y)
+            elif self.mission and clearance_m(self.mission.obstacles, x, y, 0.3) < 0.6:
+                continue  # it flew over this box: the ground below isn't clear
+            return x, y, yaw
+        return None
+
+    def _retry_now(self) -> None:
+        keep = list(self.notices)  # a reset clears the message list: keep the crash message
+        pose = self._retry_pose
+        self.travel = None
+        self.reset()  # start_state() puts it at the safe spot
+        self.notices = keep + self.notices
+        msg = "↺ Back at a safe spot. Take off again!"
+        self.notices.append(msg)
+        self.pilot.message = msg
+        self._emit("respawn", self.state.pos_m if pose is None else (pose[0], pose[1], self.state.pos_m[2]))
 
     # ---- 📦 deliveries (games/delivery.py) ----
 
@@ -1061,6 +1149,7 @@ class MissionSim(RealtimeSim):
                    "from home, not from the ground below: climb before flying toward a hill.")
             self.notices.append(msg)
             self.pilot.message = msg
+            self._crashed(s, "crash")
             return True
         return False
 
@@ -1589,6 +1678,9 @@ class MissionSim(RealtimeSim):
             msg = f"Hit an obstacle at ({s.pos_m[0]:.1f}, {s.pos_m[1]:.1f}). Motors stopped."
             self.pilot.message = msg
             self.notices.append(msg)
+            self._crashed(s, "crash")
+        elif sp.armed and not crashed:
+            self._remember_safe_spot(s)
         return sp
 
     def _agile_snapshot(self) -> dict | None:
@@ -1621,6 +1713,9 @@ class MissionSim(RealtimeSim):
             return self.load_course(args.get("scenario") or None)
         if cmd == "race":
             return self.load_race(args.get("track") or None)
+        if cmd == "auto_retry":  # 🎮 Play: back at a safe spot 2 s after a crash (Engineer: off, to look at the crash)
+            self.auto_retry = bool(args.get("on", False))
+            return ""
         if cmd == "terrain":
             return self.load_terrain(args.get("id") or None)
         if cmd == "openworld":
@@ -1714,6 +1809,8 @@ class MissionSim(RealtimeSim):
             if f else None
         )  # fmt: skip
         snap["race"] = self.race.status(self.state.time_s) if self.race else None
+        snap["fx"] = list(self.fx)  # ✨ the UI draws each new number once
+        snap["retry_in_s"] = round(max(0.0, self._retry_at_s - self.state.time_s), 1) if self._retry_at_s is not None else None
         snap["agile"] = self._agile_snapshot()
         snap["explore"] = self._explore_snapshot()
         snap["ground"] = self._ground_name()  # 🌍 what's under the drone in the open world

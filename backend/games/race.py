@@ -6,7 +6,8 @@ Each ring stands upright in the air. You must fly through it in the direction of
 A ring counts when the drone's CENTRE crosses the ring's plane, going the right way, inside the ring's radius.
 That's a physical fact, so it is judged on the TRUE position, not the drone's estimate.
 
-The clock starts when the drone takes off (motors armed) and stops at the last ring. Best times per track are
+The clock starts when the drone takes off (motors armed) and stops at the last ring, or, on a track with a
+`pad`, when it then lands on the pad (🏫 Flight school). Best times per track are
 kept in data/race_best.json.
 """
 
@@ -21,6 +22,7 @@ import numpy as np
 
 BEST_TIMES_FILE = Path(__file__).resolve().parents[2] / "data" / "race_best.json"
 RING_RADIUS_M = 0.9  # big, friendly hoops: the drone (0.3 m) fits through with room to spare
+PAD_RADIUS_M = 1.2  # 🛬 a landing counts with the drone's centre this close to the pad's centre
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,15 @@ class Ring:
 
 # Built-in tracks: easy first. Every one starts on a pad at its start point, facing east.
 TRACKS: dict[str, dict] = {
+    "flight_school": {
+        "title": "Flight school (start here!)",
+        "start": (0.0, 0.0),
+        # one new move per ring: straight on, a little left, up high, back down; then land
+        "rings": [Ring(4, 0, 2), Ring(9, 2.5, 2), Ring(14, 2.5, 4.5), Ring(19, 2.5, 2)],
+        "pad": (24.0, 2.5),
+        "tip": "Fly through the glowing rings: straight on (W), a little left (A), up high (R), back down (F). "
+               "Then land on the pad (L).",
+    },
     "first_flight": {
         "title": "First flight (3 rings in a row)",
         "start": (0.0, 0.0),
@@ -126,6 +137,7 @@ class Race:
         self.track_id = track_id
         self.track = TRACKS[track_id]
         self.rings: list[Ring] = self.track["rings"]
+        self.pad: tuple[float, float] | None = self.track.get("pad")  # land here to finish (after the rings)
         self.best_file = best_file
         self.best_s: float | None = load_best_times(best_file).get(track_id)  # kept in memory (read once)
         self.restart()
@@ -149,22 +161,30 @@ class Race:
                 return said
             self.start_t_s = t_s
             said.append("Go! The clock is running.")
+        elapsed = t_s - self.start_t_s
+        if self.next_ring == len(self.rings):  # every ring done, a pad to land on
+            if self.pad is not None and p1[2] < 0.15 and math.hypot(p1[0] - self.pad[0], p1[1] - self.pad[1]) <= PAD_RADIUS_M:
+                return self._finish(elapsed, autopilot, "🛬 Landed on the pad! ")
+            return said
         if self.rings[self.next_ring].passed(p0, p1):
-            elapsed = t_s - self.start_t_s
             self.splits_s.append(elapsed)
             self.next_ring += 1
-            if self.next_ring == len(self.rings):
-                self.finish_s = elapsed
-                if autopilot:
-                    said.append(f"🏁 Autopilot finished in {elapsed:.1f} s (autopilot laps don't count as best times).")
-                    return said
-                self.new_best = save_best_time(self.track_id, elapsed, self.best_file)
-                if self.new_best or self.best_s is None:
-                    self.best_s = round(elapsed, 2)
-                said.append(f"🏁 Finished in {elapsed:.1f} s!" + (" ⭐ New best time!" if self.new_best else f" (best: {self.best_s:.1f} s)"))
-            else:
+            if self.next_ring < len(self.rings):
                 said.append(f"Ring {self.next_ring} of {len(self.rings)} ✓ ({elapsed:.1f} s)")
+            elif self.pad is not None:
+                said.append(f"All {len(self.rings)} rings ✓ Now land on the glowing pad (L)!")
+            else:
+                return self._finish(elapsed, autopilot)
         return said
+
+    def _finish(self, elapsed: float, autopilot: bool, lead: str = "") -> list[str]:
+        self.finish_s = elapsed
+        if autopilot:
+            return [f"🏁 Autopilot finished in {elapsed:.1f} s (autopilot laps don't count as best times)."]
+        self.new_best = save_best_time(self.track_id, elapsed, self.best_file)
+        if self.new_best or self.best_s is None:
+            self.best_s = round(elapsed, 2)
+        return [f"{lead}🏁 Finished in {elapsed:.1f} s!" + (" ⭐ New best time!" if self.new_best else f" (best: {self.best_s:.1f} s)")]
 
     def elapsed_s(self, t_s: float) -> float:
         if self.finish_s is not None:
@@ -179,6 +199,7 @@ class Race:
             "tip": self.track["tip"],
             "start": list(self.track["start"]),
             "rings": [r.to_dict() for r in self.rings],
+            "pad": list(self.pad) if self.pad is not None else None,
         }
 
     def status(self, t_s: float) -> dict:
@@ -189,6 +210,7 @@ class Race:
             "time_s": round(self.elapsed_s(t_s), 2),
             "running": self.start_t_s is not None and self.finish_s is None,
             "finished": self.finish_s is not None,
+            "land": self.pad is not None and self.next_ring == len(self.rings) and self.finish_s is None,  # 🛬 now land on the pad
             "new_best": self.new_best,
             "best_s": self.best_s,
         }
