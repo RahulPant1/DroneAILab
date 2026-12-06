@@ -826,3 +826,15 @@ Reviewed the app as a beginner would (a full Fly-view session over the WebSocket
 - 🪪 Licences: Student pilot, Pilot, Drone engineer, Autopilot designer = every level of their worlds with a ★, each tied to a learning-path stage (shown on the 🧭 Learn page too); announced once. The map now has 7 worlds, 81 ★.
 - Checked in the browser at 1366/1536/1920: the map fits without scrolling; the square built with the blocks (repeat 4 × [forward 4, turn left]) flew it for ★★★ + the 🧠 card; lazy drone failed broken ("never got there"), passed at 1.0 ("there in 2.4 s, 0.08 m past", ★★★); a first_flight lap gave the "It moves by tipping over (24°)" card; 0 page errors. Fixed on the way: the lesson panel was clipped on the left, clicking a new Repeat's name un-selected it, and code/fix starts didn't send the course to the browser (no rings drawn). Real data files backed up and restored.
 - Tests: 619 passed, 27 skipped (16 new in test_lessons.py).
+
+## Simpler screens + keeping it healthy (2026-12-06)
+- 💡 Why cards now show two short sentences (≤ 25 words, was ~30-55); the full story and the "try this" line are behind 🤔 Why?.
+- ⌨ The key / controller help under the big buttons shows for the first 3 take-offs only, then hides; ⚙ menu → "Key help" brings it back.
+- Free play in Play lost the engineering places (CMAC field, the map from survey photos): still in 🔧 Engineer.
+- 🧩 / 🔧 levels: the big prompt says what to do there ("Build your program on the left, then press ▶ Run", "Move the slider, then press 🧪 Test flight").
+- Game saves go through `backend/games/saves.py`; `DRONELAB_SAVE_DIR` moves them. code_best.json and fix_best.json were missing from .gitignore: added.
+- `scripts/ui_check.sh`: the browser checks are now in the repo (own server on port 5179, saves in external/ui-check/saves, so a real player's files are never touched): map at 1366/1536/1920, licences, the square built with blocks (★★★), the lazy drone fixed, a race with its why card, key help, page errors. 34/34 pass.
+- `scripts/ui_check.sh soak 15`: 15 minutes of fly-me-there round the open world. Page heap 36 -> 36 MB (saw-tooth 17-61 = garbage collection), server 110 -> 117 MB and flat for the last 8 min, frame rate steady (4.4 -> 4.3 fps in software rendering: the trend matters, not the number), 0 page errors. No leak found.
+- `backend/autonomy/live.py` (2,113 lines) -> package `live/`: core.py (590: state, 50 Hz loop, commands, snapshot) + mixins courses / outdoors / racing / adventure / play + consts. Methods moved verbatim (checked by script). One slip caught by the tests: two imports INSIDE methods (`from .flyover`, `from .cropmap`) needed `..` like the top-level ones.
+- CLAUDE.md 53 KB -> 5 KB: rules, commands and the phase line stay; the per-subsystem notes moved to docs/dev-notes.md.
+- Tests: 621 passed, 27 skipped; browser checks 34/34 on the split code; the real save files unchanged.

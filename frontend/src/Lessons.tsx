@@ -12,15 +12,19 @@ let dismissed = 0;
 export function WhyCard({ hidden }: { hidden: boolean }) {
   const s = useThrottledState(4);
   const [, tick] = useState(0);
+  const [more, setMore] = useState(0); // the card number whose full "why" is open
   const w: Why | null | undefined = s?.why;
   if (!w || hidden || w.n <= dismissed) return null;
+  const open = more === w.n || w.short === w.text;
   return (
     <div className="why-card" role="note">
       <div className="why-head"><span className="why-icon">{w.icon}</span><b>{w.title}</b></div>
-      <p>{w.text}</p>
-      {w.try && <p className="why-try">👉 {w.try}</p>}
+      <p>{open ? w.text : w.short}</p>
+      {open && w.try && <p className="why-try">👉 {w.try}</p>}
       <div className="why-foot">
-        {w.lesson && <span className="muted small" title="In 🔧 Engineer mode → 🧭 Learn">📖 Grown-ups: lesson {w.lesson.slice(0, 2)}</span>}
+        {open && w.lesson && <span className="muted small" title="In 🔧 Engineer mode → 🧭 Learn">📖 Grown-ups: lesson {w.lesson.slice(0, 2)}</span>}
+        <span className="spacer" />
+        {!open && <button onClick={() => setMore(w.n)} title="The whole story, and something to try">🤔 Why?</button>}
         <button className="primary" onClick={() => { dismissed = w.n; tick((n) => n + 1); }}>Got it!</button>
       </div>
     </div>

@@ -173,10 +173,12 @@ Lessons: [12 · ArduPilot SITL](docs/learn/12-ardupilot-sitl.md), [13 · Fault i
 
 ## Tests
 ```bash
-.venv/bin/pytest                                                  # ~280 tests, ~5 min, no ArduPilot needed
+.venv/bin/pytest                                                  # ~620 tests, no ArduPilot needed
 uv pip install --python .venv/bin/python -r backend/requirements-dev.txt   # optional: the min-snap cross-check
 DRONELAB_SITL=1 .venv/bin/pytest -q backend/tests/test_sitl.py backend/tests/test_companion.py backend/tests/test_ekf.py backend/tests/test_vibration.py backend/tests/test_twin.py backend/tests/test_preflight.py backend/tests/test_faults.py backend/tests/test_logdoctor.py   # real ArduCopter flights
 (cd frontend && npm run build)                                    # type-check + build
+scripts/ui_check.sh                                               # Play in a headless browser (own server + scratch saves)
+scripts/ui_check.sh soak 15                                       # 15 min of flying: frame rate + memory trend
 ```
 
 ## Terminal tools

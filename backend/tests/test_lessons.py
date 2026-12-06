@@ -167,3 +167,21 @@ def test_licences_follow_the_worlds(tmp_path):
     from backend.games import wallet
 
     assert wallet.new_licences(["student"]) == ["student"] and wallet.new_licences(["student"]) == []
+
+
+def test_why_cards_have_a_short_version_for_kids():
+    cards = [why.race_card(k, 5.0, 20.0, [0.3], [3.0, 6.0, 12.0], 0.9) for k in range(4)]
+    cards += [why.crash_card(*a) for a in [("splash", 1, 0), ("crash", 0.5, 3.0), ("crash", 4.0, 0.0)]]
+    res = {"blocks": 9, "par": 10, "best_blocks": 5, "finished": True, "repeat": False}
+    cards += [why.code_card(res, "Square"), why.code_card({**res, "finished": False, "missed_ring": 2}, "Square")]
+    for c in cards:
+        assert len(c["short"].split()) <= 25 and len(c["short"]) < len(c["text"]), c
+
+
+def test_saves_can_go_to_another_folder(tmp_path):
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-c", "from backend.games import race, wallet; print(race.BEST_TIMES_FILE.parent, wallet.WALLET_FILE.parent)"],
+                         capture_output=True, text=True, env={"DRONELAB_SAVE_DIR": str(tmp_path), "PATH": ""}, check=True)
+    assert out.stdout.split() == [str(tmp_path)] * 2

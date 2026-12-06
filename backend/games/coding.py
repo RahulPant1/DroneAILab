@@ -17,8 +17,9 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from backend.games.saves import SAVE_DIR
 
-BEST_FILE = Path(__file__).resolve().parents[2] / "data" / "code_best.json"
+BEST_FILE = SAVE_DIR / "code_best.json"
 TAKEOFF_ALT_M = 2.0
 ARRIVE_M = 0.2
 STILL_M_S = 0.35

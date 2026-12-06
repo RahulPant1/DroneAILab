@@ -277,7 +277,7 @@ export interface Ring {
 
 /** A rings-race track loaded into the live sim: drawn in the 3D view. */
 /** 💡 One real fact from your own flight (backend/games/why.py). */
-export interface WhyCard { n: number; icon: string; title: string; text: string; try: string; lesson: string }
+export interface WhyCard { n: number; icon: string; title: string; short: string; text: string; try: string; lesson: string }
 /** 🧩 backend/games/coding.py CodeGame.snapshot */
 export interface CodeState {
   level: string; icon: string; title: string; goal: string; hint: string; par: number; best_blocks: number; best: number;

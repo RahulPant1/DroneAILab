@@ -19,8 +19,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+from backend.games.saves import SAVE_DIR
 
-BEST_TIMES_FILE = Path(__file__).resolve().parents[2] / "data" / "race_best.json"
+BEST_TIMES_FILE = SAVE_DIR / "race_best.json"
 RING_RADIUS_M = 0.9  # big, friendly hoops: the drone (0.3 m) fits through with room to spare
 PAD_RADIUS_M = 1.2  # 🛬 a landing counts with the drone's centre this close to the pad's centre
 

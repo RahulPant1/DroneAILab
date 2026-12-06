@@ -19,13 +19,13 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 
 from backend.autonomy import openworld as W
 from backend.autonomy import travel as T
 from backend.sim.config import GRAVITY_M_S2
+from backend.games.saves import SAVE_DIR
 
 DEPOT = ("depot", "the Depot (home)", 0.0, 0.0)
 PAD_RADIUS_M = 2.5
@@ -36,7 +36,7 @@ HOUSE_LOW_M = 15.0  # ...lower than this above its roof = "low over a house"
 RESERVE = 0.25  # the battery share to keep for safety (real operators keep 20-30 %)
 PAYLOAD_LIMIT_SHARE = 0.35  # of the drone's own mass (the altitude integral can make up ~40 %)
 JOB_RANGE_M = 420.0  # places within this distance of the depot
-BEST_FILE = Path(__file__).resolve().parents[2] / "data" / "delivery_best.json"
+BEST_FILE = SAVE_DIR / "delivery_best.json"
 BATTERY = {"cells": 3, "capacity_mah": 2200.0}  # a small battery: planning matters
 POINTS_PER_100_M = 20
 ZONE_PENALTY = 40  # per entry into a no-fly zone

@@ -27,8 +27,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from backend.games.saves import SAVE_DIR
 
-BEST_FILE = Path(__file__).resolve().parents[2] / "data" / "fix_best.json"
+BEST_FILE = SAVE_DIR / "fix_best.json"
 TEST_ALT_M = 2.0
 HOLD_S = 8.0  # after the target is given
 TAKEOFF_TIMEOUT_S = 8.0

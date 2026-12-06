@@ -34,8 +34,9 @@ import numpy as np
 
 from backend.autonomy import openworld as W
 from backend.sim.pilot import MAX_FLY_ALT_M
+from backend.games.saves import SAVE_DIR
 
-PROGRESS_FILE = Path(__file__).resolve().parents[2] / "data" / "trail_progress.json"
+PROGRESS_FILE = SAVE_DIR / "trail_progress.json"
 GATE_RADIUS_M = 2.5  # big hoops: the race's are 0.9 m
 POP_M = 2.5  # fly this close (centre to centre, 3D) to a balloon to pop it
 REVEAL_M = 40.0  # a hidden balloon shows up this close (horizontally)

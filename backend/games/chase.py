@@ -20,12 +20,13 @@ from pathlib import Path
 import numpy as np
 
 from backend.autonomy import tracking as T
+from backend.games.saves import SAVE_DIR
 
 ROUND_S = 120.0
 STAR_PCT = (50.0, 70.0, 85.0)  # % of the round in view for ⭐, ⭐⭐, ⭐⭐⭐
 IMAGE_EVERY_S = 0.25  # the camera picture goes to the UI 4 times a second
 PRED_AHEAD_S = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)
-BEST_FILE = Path(__file__).resolve().parents[2] / "data" / "chase_best.json"
+BEST_FILE = SAVE_DIR / "chase_best.json"
 
 
 def load_best(path: Path | None = None) -> dict:

@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import CameraView from './CameraView';
-import { useKeyboardSticks, useTerrains } from './Controls';
+import { useKeyboardSticks } from './Controls';
 import FlowView from './FlowView';
 import { SpeedLines, onShake } from './Fx';
 import { useGamepad } from './gamepad';
@@ -25,7 +25,8 @@ import { CodePanel, FixPanel, WhyCard } from './Lessons';
 type SceneCard = { id: string; icon: string; label: string; tip: string; run: () => void };
 const FREE_FLY: SceneCard = { id: 'free', icon: '🎈', label: 'Free fly', tip: 'Just you, the drone and a big field',
   run: () => { sim.send('race', { track: null }); sim.send('course', { scenario: null }); } };
-// 🎬 the scene picker: the games are levels on the 🗺 world map (WorldMap.tsx); these places are always open
+// 🎬 the scene picker: the games are levels on the 🗺 world map (WorldMap.tsx); these places are always open.
+// Real-world places (downloaded terrain, maps from survey photos) are in 🔧 Engineer: they're for learning, not play.
 const EXPLORE: SceneCard[] = [
   { id: 'world', icon: '🌍', label: 'Open world', tip: 'Fly anywhere: villages, a lake, landmarks, coins', run: () => sim.send('openworld', { on: true }) },
   { id: 'explore', icon: '🏠', label: 'A house', tip: 'The drone maps a house by itself, with people walking about', run: () => sim.send('explore', { world: 'rooms', local: 'dwa', localisation: 'gps', movers: true }) },
@@ -41,6 +42,26 @@ const CHEATS: [string, string][] = [
 
 // 🎮 controller buttons, as printed on an Xbox pad (PlayStation: A = ✕, B = ○, X = □, Y = △)
 const PAD_HELP: [string, string][] = [['A', 'take off'], ['B', 'land'], ['X', 'stop'], ['Y', 'come home'], ['LB', 'slower'], ['RB', 'faster']];
+const HELP_FLIGHTS = 3; // ⌨ the key / controller help shows for the first few take-offs, then gets out of the way
+const FLIGHTS_KEY = 'dronelab.play.flights', HELP_KEY = 'dronelab.play.keyhelp'; // keyhelp: 'on' | 'off' | unset = auto
+
+/** ⌨ Show the key help? Yes for the first HELP_FLIGHTS take-offs, unless switched on/off in the ⚙ menu. */
+function useKeyHelp(flying: boolean): [boolean, (on: boolean) => void] {
+  const [choice, setChoice] = useState(() => localStorage.getItem(HELP_KEY));
+  const [flights, setFlights] = useState(() => Number(localStorage.getItem(FLIGHTS_KEY) ?? 0) || 0);
+  const was = useRef(flying);
+  useEffect(() => {
+    if (flying && !was.current) {
+      const n = flights + 1;
+      localStorage.setItem(FLIGHTS_KEY, String(n));
+      setFlights(n);
+    }
+    was.current = flying;
+  }, [flying, flights]);
+  const set = (on: boolean) => { const c = on ? 'on' : 'off'; localStorage.setItem(HELP_KEY, c); setChoice(c); };
+  return [choice === 'on' || (choice !== 'off' && flights < HELP_FLIGHTS), set];
+}
+
 let playSpeedSet = false; // 🚶 Play has set its starting speed (once per page load)
 
 /** 🦆 Friends (wingmen) that fly with you: − sends one home, + brings one more (0 to 4). */
@@ -71,8 +92,8 @@ function toggleFullscreen() {
 
 /** 🎬 Pick a scene: the 🗺 world map of games, then the places that are always open. A pop-up that scrolls if the
  *  screen is short, so nothing falls off the bottom. */
-function ScenePicker({ disabled, places, friends, shape, onShow, onHangar, onClose }: {
-  disabled: boolean; places: SceneCard[]; friends: number; shape: string; onShow: () => void; onHangar: () => void; onClose: () => void;
+function ScenePicker({ disabled, friends, shape, onShow, onHangar, onClose }: {
+  disabled: boolean; friends: number; shape: string; onShow: () => void; onHangar: () => void; onClose: () => void;
 }) {
   const card = (sc: SceneCard) => (
     <button key={sc.id} className="play-card" disabled={disabled} title={sc.tip} onClick={() => { sc.run(); onClose(); }}>
@@ -90,7 +111,7 @@ function ScenePicker({ disabled, places, friends, shape, onShow, onHangar, onClo
       <WorldMap disabled={disabled} onPlay={onClose} />
       <div className="play-picker-group">🎈 Free play: always open</div>
       <div className="play-picker-grid">
-        {[FREE_FLY, ...EXPLORE, ...places].map(card)}
+        {[FREE_FLY, ...EXPLORE].map(card)}
         <button className="play-card" disabled={disabled} title="Up to 50 drones draw pictures in the night sky" onClick={() => { onShow(); onClose(); }}>
           <span className="play-card-icon">✨</span>Light show
         </button>
@@ -101,9 +122,9 @@ function ScenePicker({ disabled, places, friends, shape, onShow, onHangar, onClo
 }
 
 /** ⚙ The small switches (sound, camera, videos, full screen) in one menu, with words instead of bare icons. */
-function PlayMenu({ sound, setSound, cam, setCam, onVideos, onClose }: {
+function PlayMenu({ sound, setSound, cam, setCam, keys, setKeys, onVideos, onClose }: {
   sound: boolean; setSound: (on: boolean) => void; cam: 'behind' | 'free'; setCam: (c: 'behind' | 'free') => void;
-  onVideos: () => void; onClose: () => void;
+  keys: boolean; setKeys: (on: boolean) => void; onVideos: () => void; onClose: () => void;
 }) {
   return (
     <div className="play-menu" onMouseLeave={onClose}>
@@ -113,6 +134,9 @@ function PlayMenu({ sound, setSound, cam, setCam, onVideos, onClose }: {
       <button className="play-small" onClick={() => setCam(cam === 'behind' ? 'free' : 'behind')}
         title="Turns with the drone: starts behind it, so its left is the screen's left; drag to look from another angle, scroll to zoom. Free: the view doesn't turn when the drone does.">
         {cam === 'behind' ? '🎥 Camera: turns with the drone' : '🔭 Camera: free'}
+      </button>
+      <button className="play-small" onClick={() => setKeys(!keys)} title="The keys (or controller buttons) and what to say, under the big buttons">
+        {keys ? '⌨ Key help: shown' : '⌨ Key help: hidden'}
       </button>
       <button className="play-small" onClick={() => { onVideos(); onClose(); }} title="Your flight videos (record with ⏺ Rec, bottom left)">🎬 My videos</button>
       <button className="play-small" onClick={() => { toggleFullscreen(); onClose(); }} title="Esc to leave">⛶ Full screen</button>
@@ -144,7 +168,6 @@ export default function Play({ armLength }: { armLength: number }) {
   useEffect(() => onShake(() => { setShaking(true); window.setTimeout(() => setShaking(false), 450); }), []);
   const [sound, setSound] = useSound();
   useMotorHum(sound);
-  const places = useTerrains().filter((p) => p.downloaded);
   const v = useVoice();
   const pad = useGamepad(); // 🎮 a controller is connected: show its buttons instead of the keys
   const [cam, setCam] = useState<'behind' | 'free'>('behind');
@@ -158,6 +181,7 @@ export default function Play({ armLength }: { armLength: number }) {
     if (showing) setCam('free'); // the spectators' view (ShowView puts the camera at home, looking east)
   }, [showing]);
   const flying = !!s && (s.mode === 'takeoff' || s.mode === 'hover' || s.mode === 'mission' || s.mode === 'precland' || (!!s.explore && (s.explore.phase === 'explore' || s.explore.phase === 'takeoff')) || !!s.agile);
+  const [keyHelp, setKeyHelp] = useKeyHelp(flying); // ⌨ the help strips: first flights only, then ⚙ menu
   useEffect(() => {
     if (flying) setScenesOpen(false); // out of the way once you're in the air
   }, [flying]);
@@ -231,7 +255,7 @@ export default function Play({ armLength }: { armLength: number }) {
           )}
           <span className="play-menu-wrap">
             <button className={`play-small ${menuOpen ? 'on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} title="Sounds, camera, your videos, full screen">⚙</button>
-            {menuOpen && <PlayMenu sound={sound} setSound={setSound} cam={cam} setCam={setCam}
+            {menuOpen && <PlayMenu sound={sound} setSound={setSound} cam={cam} setCam={setCam} keys={keyHelp} setKeys={setKeyHelp}
               onVideos={() => setVideosOpen(true)} onClose={() => setMenuOpen(false)} />}
           </span>
           <button className={`play-small play-scenes-btn ${scenesOpen ? 'on' : ''}`} onClick={() => { setScenesOpen(!scenesOpen); setMenuOpen(false); }}
@@ -242,7 +266,6 @@ export default function Play({ armLength }: { armLength: number }) {
 
         {scenesOpen && (
           <ScenePicker disabled={v.offline} friends={s?.formation?.count ?? 0} shape={s?.formation?.shape ?? 'v'}
-            places={places.map((p) => ({ id: p.id, icon: '🗺', label: p.title.split(',')[0], tip: p.title, run: () => sim.send('terrain', { id: p.id }) }))}
             onShow={() => { setShowOpen(true); setHangarOpen(false); }} onHangar={() => { setHangarOpen(true); setShowOpen(false); }}
             onClose={() => setScenesOpen(false)} />
         )}
@@ -269,9 +292,9 @@ export default function Play({ armLength }: { armLength: number }) {
             <button className="play-btn stop" disabled={v.offline} onClick={() => v.send('stop')}>✋ Stop</button>
             <button className="play-btn small" onClick={() => sim.send('reset')} title="Back on the ground at the start">↺</button>
           </div>
-          <div className="play-keys">👆 Click the ground: it finds its own way there · drag to look around · scroll to zoom
-            {!pad && ' · 🎮 got a game controller? Plug it in and press any button'}</div>
-          {pad ? (
+          {keyHelp && <div className="play-keys">👆 Click the ground: it finds its own way there · drag to look around · scroll to zoom
+            {!pad && ' · 🎮 got a game controller? Plug it in and press any button'}</div>}
+          {!keyHelp ? null : pad ? (
             <div className="play-cheats play-pad" title={pad}>
               <span className="play-cheat">🎮 <b>Left stick</b> up / down + turn</span>
               <span className="play-cheat"><b>Right stick</b> forward / back + sideways</span>

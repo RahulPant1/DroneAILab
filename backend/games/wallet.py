@@ -16,8 +16,9 @@ import json
 import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from backend.games.saves import SAVE_DIR
 
-WALLET_FILE = Path(__file__).resolve().parents[2] / "data" / "wallet.json"
+WALLET_FILE = SAVE_DIR / "wallet.json"
 STAR_COINS = 10  # 🪙 for each new ⭐ on the world map
 
 
